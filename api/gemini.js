@@ -60,33 +60,36 @@ async function parseBody(req) {
 }
 
 /**
- * Robust JSON extractor that handles markdown code blocks or raw JSON
+ * Robust JSON extractor: strips <think>...</think> reasoning blocks, markdown code fences,
+ * and locates the outer JSON object or array safely.
  */
 function extractJson(text) {
   if (!text || typeof text !== 'string') return {};
-  const cleaned = text.trim();
+  // Strip <think>...</think> tags (common in reasoning models)
+  const withoutThink = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
   try {
-    return JSON.parse(cleaned);
+    return JSON.parse(withoutThink);
   } catch (e) {
-    const match = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+    const match = withoutThink.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
     if (match && match[1]) {
       try {
-        return JSON.parse(match[1]);
-      } catch (err2) {}
+        return JSON.parse(match[1].trim());
+      } catch {}
     }
-    const firstBrace = cleaned.indexOf('{');
-    const lastBrace = cleaned.lastIndexOf('}');
+    const firstBrace = withoutThink.indexOf('{');
+    const lastBrace = withoutThink.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
       try {
-        return JSON.parse(cleaned.substring(firstBrace, lastBrace + 1));
-      } catch (err3) {}
+        return JSON.parse(withoutThink.substring(firstBrace, lastBrace + 1));
+      } catch {}
     }
-    const firstBracket = cleaned.indexOf('[');
-    const lastBracket = cleaned.lastIndexOf(']');
+    const firstBracket = withoutThink.indexOf('[');
+    const lastBracket = withoutThink.lastIndexOf(']');
     if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
       try {
-        return JSON.parse(cleaned.substring(firstBracket, lastBracket + 1));
-      } catch (err4) {}
+        return JSON.parse(withoutThink.substring(firstBracket, lastBracket + 1));
+      } catch {}
     }
     throw e;
   }
@@ -97,7 +100,7 @@ function extractJson(text) {
 // -------------------------------------------------------------
 
 const RequestEnvelopeSchema = z.object({
-  action: z.enum(['parse_command', 'scan_receipt', 'generate_insights', 'shop_qa']),
+  action: z.enum(['parse_command', 'scan_receipt', 'generate_insights', 'shop_qa', 'assistant_chat']),
   payload: z.any().optional().default({})
 });
 
@@ -174,100 +177,143 @@ const ShopQaOutputSchema = z.object({
   intent: z.string().optional().nullable().default('general')
 });
 
+const ProposedActionSchema = z.object({
+  type: z.string().optional().nullable().transform((val) => {
+    const s = String(val || '').toLowerCase().trim();
+    if (['baki_payment', 'shodh', 'cleared'].includes(s)) return 'baki_payment';
+    if (['baki_add', 'baki', 'due', 'credit'].includes(s)) return 'baki_add';
+    if (['expense', 'khoroch', 'cost'].includes(s)) return 'expense';
+    if (['restock', 'purchase', 'wholesale'].includes(s)) return 'restock';
+    return 'sale';
+  }).default('sale'),
+  item_name: z.string().optional().nullable().default(null),
+  matchedItemId: z.string().optional().nullable().default(null),
+  quantity: z.preprocess((val) => {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    return isNaN(n) ? null : n;
+  }, z.number().nullable().optional()).default(null),
+  unit: z.string().optional().nullable().default(null),
+  amount: z.preprocess((val) => {
+    if (val === null || val === undefined || val === '') return 0;
+    const n = Number(String(val).replace(/[^0-9.-]+/g, ''));
+    return isNaN(n) ? 0 : n;
+  }, z.number()).default(0),
+  payment_method: z.string().optional().nullable().default('Cash'),
+  customer_name: z.string().optional().nullable().default(null),
+  matchedCustomerId: z.string().optional().nullable().default(null),
+  note: z.string().optional().nullable().default('')
+});
+
+const AssistantChatOutputSchema = z.object({
+  mode: z.string().optional().nullable().transform((val) => {
+    return String(val || '').toLowerCase().trim() === 'action' ? 'action' : 'answer';
+  }).default('answer'),
+  reply: z.string().optional().nullable().default(''),
+  proposedAction: ProposedActionSchema.optional().nullable().default(null)
+});
+
 // -------------------------------------------------------------
-// MODEL CALLERS WITH FAILOVER CASCADE
+// MODEL CATALOG & DISPLAY NAMES (Exact 5 Configured Models)
 // -------------------------------------------------------------
 
-const GEMINI_CANDIDATE_MODELS = [
-  'gemini-3.8-flash',
-  'gemini-3.5-flash',
-  'gemini-3.7-flash',
-  'gemini-3.1-flash-lite',
-  'gemini-2.5-flash'
+const MODEL_DISPLAY_NAMES = {
+  'gemini-2.5-flash-lite': 'Gemini Flash-Lite',
+  'gemma-4-31b-it': 'Gemma 4 31B (Google)',
+  'gemma-4-26b-a4b-it': 'Gemma 4 26B MoE (Google)',
+  'openai/gpt-oss-120b': 'GPT-OSS 120B (Groq)',
+  'openai/gpt-oss-20b': 'GPT-OSS 20B (Groq)',
+};
+
+const DEFAULT_GOOGLE_MODELS = [
+  'gemini-2.5-flash-lite',
+  'gemma-4-31b-it',
+  'gemma-4-26b-a4b-it',
 ];
 
-const GROQ_CANDIDATE_MODELS = [
-  'qwen/qwen3.8-27b',
-  'openai/gpt-oss-120b',
+const DEFAULT_GROQ_MODELS = [
   'openai/gpt-oss-20b',
-  'llama-3.3-70b-versatile',
-  'llama3-70b-8192'
+  'openai/gpt-oss-120b',
 ];
 
-async function callGeminiCascade(ai, contents, config = { responseMimeType: 'application/json', temperature: 0.1 }) {
-  let lastErr = null;
-  for (const model of GEMINI_CANDIDATE_MODELS) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config
-      });
-      const provider = model.includes('3.8') 
-        ? 'Gemini 3.8 Flash' 
-        : (model.includes('3.5') 
-            ? 'Gemini 3.5 Flash' 
-            : (model.includes('3.7') 
-                ? 'Gemini 3.7 Flash' 
-                : (model.includes('2.5') 
-                    ? 'Gemini 2.5 Flash' 
-                    : `Gemini (${model})`)));
-      return {
-        text: response.text || '{}',
-        provider
-      };
-    } catch (err) {
-      lastErr = err;
-      console.warn(`Gemini candidate model ${model} failed:`, err.message);
-    }
-  }
-  throw lastErr || new Error('All Gemini candidate models failed');
+async function callGoogleModel(ai, model, contents, temperature = 0.2) {
+  const isGemma = model.startsWith('gemma-');
+  const config = isGemma
+    ? { temperature }
+    : { responseMimeType: 'application/json', temperature };
+
+  const response = await ai.models.generateContent({
+    model,
+    contents,
+    config,
+  });
+
+  return {
+    text: response.text || '{}',
+    provider: MODEL_DISPLAY_NAMES[model] || model,
+    modelId: model,
+  };
 }
 
-async function callGroqCascade(promptText, temperature = 0.2) {
+async function callGoogleCascade(ai, contents, temperature = 0.2, candidateModels = DEFAULT_GOOGLE_MODELS) {
+  let lastErr = null;
+  for (const model of candidateModels) {
+    try {
+      const res = await callGoogleModel(ai, model, contents, temperature);
+      console.log(`[AI Router] Answered via Google model: ${model}`);
+      return res;
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[AI Router] Google model ${model} failed:`, err.message);
+    }
+  }
+  throw lastErr || new Error('All Google candidate models failed');
+}
+
+async function callGroqModel(model, promptText, temperature = 0.2) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey || apiKey.trim() === '' || apiKey === 'your_groq_api_key_here') {
     throw new Error('GROQ_API_KEY is not configured');
   }
 
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey.trim()}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: 'user', content: promptText }],
+      temperature,
+      response_format: { type: 'json_object' },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Groq HTTP ${response.status}: ${errText}`);
+  }
+
+  const data = await response.json();
+  const content = data.choices?.[0]?.message?.content || '{}';
+  return {
+    text: content,
+    provider: MODEL_DISPLAY_NAMES[model] || model,
+    modelId: model,
+  };
+}
+
+async function callGroqCascade(promptText, temperature = 0.2, candidateModels = DEFAULT_GROQ_MODELS) {
   let lastErr = null;
-  for (const model of GROQ_CANDIDATE_MODELS) {
+  for (const model of candidateModels) {
     try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey.trim()}`
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: promptText }],
-          temperature,
-          response_format: { type: 'json_object' }
-        })
-      });
-
-      if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`Groq HTTP ${response.status}: ${errText}`);
-      }
-
-      const data = await response.json();
-      const content = data.choices?.[0]?.message?.content || '{}';
-      const provider = model.includes('qwen') 
-        ? 'Qwen 3.8 27B (Groq)' 
-        : (model.includes('gpt-oss') 
-            ? 'GPT-OSS 120B (Groq)' 
-            : (model.includes('llama') 
-                ? 'Llama 3.3 70B (Groq)' 
-                : `Groq (${model})`));
-      return {
-        text: content,
-        provider
-      };
+      const res = await callGroqModel(model, promptText, temperature);
+      console.log(`[AI Router] Answered via Groq model: ${model}`);
+      return res;
     } catch (err) {
       lastErr = err;
-      console.warn(`Groq candidate model ${model} failed:`, err.message);
+      console.warn(`[AI Router] Groq model ${model} failed:`, err.message);
     }
   }
   throw lastErr || new Error('All Groq candidate models failed');
@@ -324,7 +370,7 @@ export default async function handler(req, res) {
   const ai = hasGemini ? new GoogleGenAI({ apiKey: geminiKey.trim() }) : null;
 
   // ==========================================================================
-  // ACTION 1: parse_command (Primary: Gemini -> Fallback: Groq)
+  // ACTION 1: parse_command (Primary: Gemini Flash-Lite -> Fallback: Groq GPT-OSS)
   // ==========================================================================
   if (action === 'parse_command') {
     const text = payload?.text || '';
@@ -362,10 +408,10 @@ PARSING RULES & INSTRUCTIONS:
 3. NUMERIC EXTRACTION:
    - "quantity": Extract numeric quantity as a number or null (convert Bengali digits ০-৯ to 0-9). For eggs, 1 hali = 4 pcs.
    - "unit": Extract unit ("kg", "liters", "pcs", "packs").
-   - "amount": Extract total Taka amount as a number (e.g. 400).
+   - "amount": Extract numeric Taka amount ONLY if explicitly mentioned by the user (or if selling a matched inventory item with a known price). If the user does NOT mention a price/amount (e.g., "10 kg sugar stock koresi"), set "amount": 0 — NEVER guess or invent a random price.
    - "note": 1-line clean summary of what was detected.
 
-Return strictly a valid JSON object matching this schema:
+Return strictly a valid JSON object matching this schema (no extra prose):
 {
   "type": "sale" | "expense" | "baki_add" | "baki_payment" | "restock",
   "matchedCustomerId": string | null,
@@ -378,13 +424,9 @@ Return strictly a valid JSON object matching this schema:
   "note": string
 }`;
 
-    // 1. Primary: Gemini Cascade
     if (hasGemini) {
       try {
-        const { text: rawText, provider } = await callGeminiCascade(ai, [commandPrompt], {
-          responseMimeType: 'application/json',
-          temperature: 0.1
-        });
+        const { text: rawText, provider } = await callGoogleCascade(ai, [commandPrompt], 0.1, DEFAULT_GOOGLE_MODELS);
         const rawJson = extractJson(rawText);
         const validated = ParsedCommandOutputSchema.parse(rawJson);
         return sendJson(res, 200, {
@@ -395,14 +437,13 @@ Return strictly a valid JSON object matching this schema:
           data: validated
         });
       } catch (geminiErr) {
-        console.warn('Gemini cascade failed for parse_command, falling back to Groq:', geminiErr.message);
+        console.warn('Google models failed for parse_command, falling back to Groq:', geminiErr.message);
       }
     }
 
-    // 2. Fallback: Groq Cascade
     if (hasGroq) {
       try {
-        const { text: rawText, provider } = await callGroqCascade(commandPrompt, 0.1);
+        const { text: rawText, provider } = await callGroqCascade(commandPrompt, 0.1, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
         const rawJson = extractJson(rawText);
         const validated = ParsedCommandOutputSchema.parse(rawJson);
         return sendJson(res, 200, {
@@ -413,7 +454,7 @@ Return strictly a valid JSON object matching this schema:
           data: validated
         });
       } catch (groqErr) {
-        console.error('Groq fallback also failed for parse_command:', groqErr.message);
+        console.error('Groq fallback failed for parse_command:', groqErr.message);
       }
     }
 
@@ -428,7 +469,7 @@ Return strictly a valid JSON object matching this schema:
   }
 
   // ==========================================================================
-  // ACTION 2: scan_receipt (Multimodal Receipt Image Scanning)
+  // ACTION 2: scan_receipt (Multimodal Receipt Image Scanning -> Gemini Flash-Lite)
   // ==========================================================================
   if (action === 'scan_receipt') {
     const { image, mimeType = 'image/jpeg' } = payload || {};
@@ -471,10 +512,7 @@ Return strictly a valid JSON object:
           },
           receiptPrompt
         ];
-        const { text: rawText, provider } = await callGeminiCascade(ai, contents, {
-          responseMimeType: 'application/json',
-          temperature: 0.1
-        });
+        const { text: rawText, provider } = await callGoogleCascade(ai, contents, 0.1, ['gemini-2.5-flash-lite']);
         const rawJson = extractJson(rawText);
         const validated = ReceiptScanOutputSchema.parse(rawJson);
         return sendJson(res, 200, {
@@ -500,12 +538,10 @@ Return strictly a valid JSON object:
   }
 
   // ==========================================================================
-  // ACTION 3: generate_insights (Response Cached + Groq -> Gemini)
+  // ACTION 3: generate_insights (Cached + Groq GPT-OSS 120B/20B -> Gemini Flash-Lite)
   // ==========================================================================
   if (action === 'generate_insights') {
     const { summary } = payload || {};
-    
-    // Check in-memory state-hash cache first
     const cacheKey = JSON.stringify(summary || {});
     if (insightsCache.has(cacheKey)) {
       return sendJson(res, 200, {
@@ -539,10 +575,9 @@ Format your answer strictly as a JSON object with an "insights" array:
   ]
 }`;
 
-    // 1. Primary: Groq Cascade
     if (hasGroq) {
       try {
-        const { text: rawText, provider } = await callGroqCascade(insightsPrompt, 0.3);
+        const { text: rawText, provider } = await callGroqCascade(insightsPrompt, 0.3, ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
         const parsed = extractJson(rawText);
         const list = Array.isArray(parsed) ? parsed : (parsed.insights || parsed.recommendations || []);
         const validated = InsightsOutputSchema.parse(list);
@@ -555,17 +590,13 @@ Format your answer strictly as a JSON object with an "insights" array:
           data: validated
         });
       } catch (groqErr) {
-        console.warn('Groq failed for generate_insights, trying Gemini fallback:', groqErr.message);
+        console.warn('Groq failed for generate_insights, trying Google fallback:', groqErr.message);
       }
     }
 
-    // 2. Fallback: Gemini Cascade
     if (hasGemini) {
       try {
-        const { text: rawText, provider } = await callGeminiCascade(ai, [insightsPrompt], {
-          responseMimeType: 'application/json',
-          temperature: 0.3
-        });
+        const { text: rawText, provider } = await callGoogleCascade(ai, [insightsPrompt], 0.3, DEFAULT_GOOGLE_MODELS);
         const parsed = extractJson(rawText);
         const list = Array.isArray(parsed) ? parsed : (parsed.insights || parsed.recommendations || []);
         const validated = InsightsOutputSchema.parse(list);
@@ -578,7 +609,7 @@ Format your answer strictly as a JSON object with an "insights" array:
           data: validated
         });
       } catch (geminiErr) {
-        console.error('Gemini fallback also failed for generate_insights:', geminiErr.message);
+        console.error('Google fallback failed for generate_insights:', geminiErr.message);
       }
     }
 
@@ -593,7 +624,7 @@ Format your answer strictly as a JSON object with an "insights" array:
   }
 
   // ==========================================================================
-  // ACTION 4: shop_qa ("Ask Your Shop" Hybrid Q&A - Groq -> Gemini)
+  // ACTION 4: shop_qa (Hybrid Q&A -> Groq GPT-OSS 20B/120B -> Gemini Flash-Lite)
   // ==========================================================================
   if (action === 'shop_qa') {
     const { question, retrievedContext } = payload || {};
@@ -622,10 +653,9 @@ GUIDELINES:
   "intent": "baki" | "inventory" | "finance" | "general"
 }`;
 
-    // 1. Primary: Groq Cascade
     if (hasGroq) {
       try {
-        const { text: rawText, provider } = await callGroqCascade(qaPrompt, 0.2);
+        const { text: rawText, provider } = await callGroqCascade(qaPrompt, 0.2, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
         const parsed = extractJson(rawText);
         const validated = ShopQaOutputSchema.parse(parsed);
         return sendJson(res, 200, {
@@ -636,17 +666,13 @@ GUIDELINES:
           data: validated
         });
       } catch (groqErr) {
-        console.warn('Groq failed for shop_qa, trying Gemini fallback:', groqErr.message);
+        console.warn('Groq failed for shop_qa, trying Google fallback:', groqErr.message);
       }
     }
 
-    // 2. Fallback: Gemini Cascade
     if (hasGemini) {
       try {
-        const { text: rawText, provider } = await callGeminiCascade(ai, [qaPrompt], {
-          responseMimeType: 'application/json',
-          temperature: 0.2
-        });
+        const { text: rawText, provider } = await callGoogleCascade(ai, [qaPrompt], 0.2, DEFAULT_GOOGLE_MODELS);
         const parsed = extractJson(rawText);
         const validated = ShopQaOutputSchema.parse(parsed);
         return sendJson(res, 200, {
@@ -657,7 +683,7 @@ GUIDELINES:
           data: validated
         });
       } catch (geminiErr) {
-        console.error('Gemini fallback failed for shop_qa:', geminiErr.message);
+        console.error('Google fallback failed for shop_qa:', geminiErr.message);
       }
     }
 
@@ -667,6 +693,169 @@ GUIDELINES:
       provider: 'Local Parser (Offline Fallback)',
       source: 'Local Parser (Offline Fallback)',
       message: 'AI unavailable for Q&A, using local hybrid retrieval answer.',
+      mode: 'offline_fallback'
+    });
+  }
+
+  // ==========================================================================
+  // ACTION 5: assistant_chat (Exact Model Selection + Cross-Provider Failover)
+  // ==========================================================================
+  if (action === 'assistant_chat') {
+    const {
+      message,
+      history = [],
+      shopContext = {},
+      modelId = 'gemini-2.5-flash-lite',
+      provider: requestedProvider = 'google',
+    } = payload || {};
+
+    if (!message || !String(message).trim()) {
+      return sendJson(res, 400, { error: 'No message provided for assistant_chat' });
+    }
+
+    const recentHistory = Array.isArray(history) ? history.slice(-8) : [];
+    const formattedHistory = recentHistory
+      .map(h => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content}`)
+      .join('\n');
+
+    const chatPrompt = `You are "Dokan Helper AI", an intelligent, friendly business assistant for a Bangladeshi retail/grocery shop (Mudi Dokan).
+Ground EVERY factual statement strictly in the LIVE SHOP CONTEXT provided below. Never invent numbers, products, or customers that do not exist in the context.
+
+LIVE SHOP CONTEXT (Real-Time Supabase Database):
+${JSON.stringify(shopContext, null, 2)}
+
+RECENT CONVERSATION HISTORY:
+${formattedHistory || '(New conversation)'}
+
+CURRENT USER MESSAGE:
+"${String(message).trim()}"
+
+INSTRUCTIONS:
+1. Determine "mode":
+   - Use "action" ONLY when the user wants to record/log/add a transaction or update inventory/baki (e.g., selling items, recording an expense, adding baki/due, clearing/paying baki, restocking inventory, adding a product).
+   - Use "answer" when the user is asking a question, greeting, requesting a summary, asking about stock/baki/profit, or asking for business advice.
+2. Write "reply" in the SAME language the user used (Bangla, Banglish, or English). Be concise, helpful, and format numbers with ৳ Taka. You may use clean Markdown (bold **text**, bullet lists, tables).
+3. If "mode" === "action", populate "proposedAction":
+   - "type": "sale" | "expense" | "baki_add" | "baki_payment" | "restock"
+   - "matchedItemId": exact "id" from shopContext inventory if matched, else null
+   - "item_name": exact inventory item name if matched, else extracted item name
+   - "quantity": numeric quantity (convert Bengali digits ০-৯ to 0-9; 1 hali = 4 pcs) or null
+   - "unit": "kg" | "liters" | "pcs" | "packs" | null
+   - "amount": numeric Taka amount ONLY if explicitly mentioned by the user (or if selling a matched inventory item with a known sell_price). If the user does NOT mention a price/amount (e.g., "10 kg sugar stock koresi"), set "amount": 0 — NEVER guess or invent a random price.
+   - "payment_method": "Cash" | "Baki / Credit" | "bKash" | "Nagad"
+   - "matchedCustomerId": exact "id" from shopContext customers if matched, else null
+   - "customer_name": exact existing customer name if matched, else extracted name or null
+   - "note": short clean 1-line summary
+4. If "mode" === "answer", set "proposedAction" to null.
+
+Return strictly a valid JSON object matching this exact structure (no extra text outside JSON):
+{
+  "mode": "answer" | "action",
+  "reply": "string",
+  "proposedAction": {
+    "type": "sale" | "expense" | "baki_add" | "baki_payment" | "restock",
+    "matchedItemId": string | null,
+    "item_name": string | null,
+    "quantity": number | null,
+    "unit": string | null,
+    "amount": number,
+    "payment_method": string,
+    "matchedCustomerId": string | null,
+    "customer_name": string | null,
+    "note": string
+  } | null
+}`;
+
+    const isGroqSelected = requestedProvider === 'groq' || String(modelId).startsWith('openai/');
+
+    if (!isGroqSelected) {
+      // Primary: Requested Google Model (gemini-2.5-flash-lite / gemma-4-31b-it / gemma-4-26b-a4b-it)
+      if (hasGemini) {
+        const googleQueue = [
+          modelId,
+          ...DEFAULT_GOOGLE_MODELS.filter(m => m !== modelId),
+        ];
+        try {
+          const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, googleQueue);
+          const parsed = extractJson(rawText);
+          const validated = AssistantChatOutputSchema.parse(parsed);
+          return sendJson(res, 200, {
+            success: true,
+            fallback: false,
+            provider,
+            source: provider,
+            data: validated
+          });
+        } catch (googleErr) {
+          console.warn(`[AI Router] Google selection (${modelId}) failed, failing over to Groq:`, googleErr.message);
+        }
+      }
+
+      // Cross-provider failover -> Groq
+      if (hasGroq) {
+        try {
+          const { text: rawText, provider } = await callGroqCascade(chatPrompt, 0.2, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
+          const parsed = extractJson(rawText);
+          const validated = AssistantChatOutputSchema.parse(parsed);
+          return sendJson(res, 200, {
+            success: true,
+            fallback: false,
+            provider,
+            source: provider,
+            data: validated
+          });
+        } catch (groqErr) {
+          console.error('[AI Router] Groq failover failed for assistant_chat:', groqErr.message);
+        }
+      }
+    } else {
+      // Primary: Requested Groq Model (openai/gpt-oss-120b / openai/gpt-oss-20b)
+      if (hasGroq) {
+        const groqQueue = [
+          modelId,
+          ...DEFAULT_GROQ_MODELS.filter(m => m !== modelId),
+        ];
+        try {
+          const { text: rawText, provider } = await callGroqCascade(chatPrompt, 0.2, groqQueue);
+          const parsed = extractJson(rawText);
+          const validated = AssistantChatOutputSchema.parse(parsed);
+          return sendJson(res, 200, {
+            success: true,
+            fallback: false,
+            provider,
+            source: provider,
+            data: validated
+          });
+        } catch (groqErr) {
+          console.warn(`[AI Router] Groq selection (${modelId}) failed, failing over to Google:`, groqErr.message);
+        }
+      }
+
+      // Cross-provider failover -> Google (gemini-2.5-flash-lite)
+      if (hasGemini) {
+        try {
+          const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, DEFAULT_GOOGLE_MODELS);
+          const parsed = extractJson(rawText);
+          const validated = AssistantChatOutputSchema.parse(parsed);
+          return sendJson(res, 200, {
+            success: true,
+            fallback: false,
+            provider,
+            source: provider,
+            data: validated
+          });
+        } catch (googleErr) {
+          console.error('[AI Router] Google failover failed for assistant_chat:', googleErr.message);
+        }
+      }
+    }
+
+    return sendJson(res, 200, {
+      success: false,
+      fallback: true,
+      provider: 'Local Parser (Offline Fallback)',
+      source: 'Local Parser (Offline Fallback)',
+      message: 'AI unavailable for assistant_chat, using local fallback.',
       mode: 'offline_fallback'
     });
   }

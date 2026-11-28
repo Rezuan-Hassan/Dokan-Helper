@@ -148,7 +148,12 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms })
 
         {/* Customer Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-          {filteredCustomers.map(cust => {
+          {filteredCustomers.length === 0 ? (
+            <div className="col-span-full py-10 text-center text-xs text-slate-400">
+              No Baki records yet — record a customer due via voice or click &quot;+ Record New Baki Entry&quot;
+            </div>
+          ) : (
+            filteredCustomers.map(cust => {
             const isCleared = cust.totalDue === 0 || cust.status === 'paid';
             return (
               <div
@@ -236,7 +241,8 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms })
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
       </div>
 

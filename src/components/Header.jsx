@@ -1,11 +1,12 @@
 import React from 'react';
-import { Menu, RotateCcw, Calendar } from 'lucide-react';
+import { Menu, LogOut, Calendar, Cloud, CloudOff } from 'lucide-react';
 
 export default function Header({ 
   currentTab, 
   setIsMobileOpen, 
-  onResetData, 
-  shopInfo 
+  onSignOut, 
+  shopInfo,
+  syncStatus = 'synced'
 }) {
   const tabTitles = {
     'dashboard': 'Overview',
@@ -13,10 +14,13 @@ export default function Header({
     'inventory': 'Inventory',
     'baki': 'Customer Dues (Baki)',
     'transactions': 'Transactions Ledger',
+    'revenue': 'Revenue Analytics',
     'docs': 'Technical Docs & Architecture',
   };
 
   const title = tabTitles[currentTab] || 'Dokan Helper';
+  const shopName = shopInfo?.name || 'My Dokan';
+  const isSynced = syncStatus === 'synced';
 
   const dateStr = new Date().toLocaleDateString('en-GB', {
     weekday: 'short',
@@ -40,9 +44,19 @@ export default function Header({
           <h1 className="text-base lg:text-lg font-bold text-slate-800 tracking-tight">
             {title}
           </h1>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200/90 px-2.5 py-0.5 rounded-full">
-            <span className="w-1.5 h-1.5 rounded-full bg-brand-500"></span>
-            Smart Assistant
+          <span
+            className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${
+              isSynced
+                ? 'text-emerald-700 bg-emerald-50 border-emerald-200/80'
+                : 'text-amber-700 bg-amber-50 border-amber-200/80'
+            }`}
+          >
+            {isSynced ? (
+              <Cloud className="w-3 h-3 text-emerald-600" />
+            ) : (
+              <CloudOff className="w-3 h-3 text-amber-600" />
+            )}
+            <span>{isSynced ? 'Synced with Cloud' : 'Offline Cache'}</span>
           </span>
         </div>
       </div>
@@ -54,15 +68,6 @@ export default function Header({
           <span>{dateStr}</span>
         </div>
 
-        <button
-          onClick={onResetData}
-          title="Reset demo data"
-          className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/70 px-2.5 py-1.5 rounded-xl transition border border-slate-200/60"
-        >
-          <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-          <span className="hidden sm:inline">Reset</span>
-        </button>
-
         <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
           <img 
             src="/logo.jpeg" 
@@ -70,9 +75,20 @@ export default function Header({
             className="w-7 h-7 rounded-full object-cover border border-brand-300 shadow-xs" 
           />
           <div className="hidden md:block text-left text-xs">
-            <div className="font-semibold text-slate-800 leading-tight">Bismillah Store</div>
+            <div className="font-semibold text-slate-800 leading-tight max-w-[140px] truncate">{shopName}</div>
           </div>
         </div>
+
+        {onSignOut && (
+          <button
+            onClick={onSignOut}
+            title="Sign out"
+            className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-coral-700 bg-slate-100 hover:bg-coral-50 px-2.5 py-1.5 rounded-xl transition border border-slate-200/60"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sign Out</span>
+          </button>
+        )}
       </div>
     </header>
   );

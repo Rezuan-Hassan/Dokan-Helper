@@ -5,7 +5,8 @@ import {
   Package, 
   BookOpen, 
   Receipt, 
-  RotateCcw, 
+  TrendingUp,
+  LogOut, 
   Store, 
   MapPin,
   FileText
@@ -17,7 +18,7 @@ export default function Sidebar({
   setCurrentTab, 
   isMobileOpen, 
   setIsMobileOpen, 
-  onResetData, 
+  onSignOut, 
   state 
 }) {
   const navItems = [
@@ -26,6 +27,7 @@ export default function Sidebar({
     { id: 'inventory', label: 'Inventory', icon: Package, count: state.inventory.filter(i => i.stock <= i.lowStockThreshold).length },
     { id: 'baki', label: 'Baki / Dues', icon: BookOpen, count: state.customersBaki.filter(c => c.totalDue > 0).length },
     { id: 'transactions', label: 'Transactions', icon: Receipt },
+    { id: 'revenue', label: 'Revenue', icon: TrendingUp },
     { id: 'docs', label: 'Docs & API', icon: FileText },
   ];
 
@@ -57,10 +59,12 @@ export default function Sidebar({
               className="w-9 h-9 rounded-xl object-cover shadow-sm border border-slate-200/80" 
             />
             <div>
-              <div className="font-bold text-slate-800 text-base tracking-tight flex items-center gap-1.5">
-                Dokan Helper
+              <div className="font-bold text-slate-800 text-base tracking-tight flex items-center gap-1.5 max-w-[160px] truncate">
+                {state.shopInfo?.name || 'Dokan Helper'}
               </div>
-              <p className="text-[11px] text-slate-400">Mirpur-10, Dhaka</p>
+              <p className="text-[11px] text-slate-400 truncate max-w-[160px]">
+                {state.shopInfo?.proprietor || 'Cloud Synced'}
+              </p>
             </div>
           </div>
         </div>
@@ -125,13 +129,15 @@ export default function Sidebar({
             </div>
           </div>
 
-          <button
-            onClick={onResetData}
-            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl transition"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Demo Data</span>
-          </button>
+          {onSignOut && (
+            <button
+              onClick={onSignOut}
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs text-slate-500 hover:text-coral-700 bg-white hover:bg-coral-50 border border-slate-200 rounded-xl transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          )}
         </div>
       </aside>
     </>

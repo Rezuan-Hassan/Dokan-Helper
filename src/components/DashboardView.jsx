@@ -74,6 +74,7 @@ export default function DashboardView({
   const todaySales = todayTrend.sales || 0;
   const todayExpenses = todayTrend.expenses || 0;
   const todayNetProfit = todaySales - todayExpenses;
+  const marginPct = todaySales > 0 ? Math.round((todayNetProfit / todaySales) * 100) : 0;
   const totalBaki = state.customersBaki.reduce((sum, c) => sum + (c.totalDue || 0), 0);
 
   const filteredTransactions = state.transactions.filter(tx => {
@@ -99,9 +100,8 @@ export default function DashboardView({
             <div className="text-2xl font-extrabold text-slate-900 tracking-tight">
               {formatTaka(todaySales)}
             </div>
-            <div className="flex items-center gap-1 text-[11px] font-semibold text-brand-700 mt-0.5">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>+14.2% pace</span>
+            <div className="text-[11px] font-medium text-brand-700 mt-0.5">
+              <span>{todaySales > 0 ? "Today's counter inflow" : 'No sales recorded today'}</span>
             </div>
           </div>
         </div>
@@ -141,7 +141,7 @@ export default function DashboardView({
               {formatTaka(todayNetProfit)}
             </div>
             <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
-              Margin ~31%
+              {todaySales > 0 ? `Margin ~${marginPct}%` : 'Awaiting sales'}
             </div>
           </div>
         </div>
@@ -324,7 +324,14 @@ export default function DashboardView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredTransactions.slice(0, 6).map((tx) => (
+              {filteredTransactions.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
+                    No transactions yet — tap the mic or type a sale to get started
+                  </td>
+                </tr>
+              ) : (
+                filteredTransactions.slice(0, 6).map((tx) => (
                 <tr key={tx.id} className="hover:bg-slate-50/60 transition">
                   <td className="py-2.5 px-3">
                     <span className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md ${
@@ -352,7 +359,8 @@ export default function DashboardView({
                     </span>
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>

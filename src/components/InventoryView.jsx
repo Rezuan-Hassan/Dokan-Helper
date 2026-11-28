@@ -14,11 +14,22 @@ import {
 } from 'lucide-react';
 import { formatTaka, exportInventoryCsv } from '../services/dokanApi';
 
-export default function InventoryView({ state, onUpdateStock }) {
+export default function InventoryView({ state, onUpdateStock, onAddItem }) {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [adjustQty, setAdjustQty] = useState(10);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [newItemForm, setNewItemForm] = useState({
+    name: '',
+    nameBn: '',
+    category: 'Grains & Rice',
+    stock: '',
+    unit: 'kg',
+    costPrice: '',
+    sellingPrice: '',
+    lowStockThreshold: '5'
+  });
 
   const categories = ['All', ...new Set(state.inventory.map(i => i.category))];
 
@@ -124,6 +135,16 @@ export default function InventoryView({ state, onUpdateStock }) {
               <Download className="w-3.5 h-3.5 text-slate-500" />
               <span>Export CSV</span>
             </button>
+
+            {onAddItem && (
+              <button
+                onClick={() => setIsAddModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-brand-500 hover:bg-brand-600 text-white transition shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Product</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -142,7 +163,14 @@ export default function InventoryView({ state, onUpdateStock }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredItems.map(item => {
+              {filteredItems.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-xs text-slate-400">
+                    No inventory products yet — click &quot;Add Product&quot; to build your catalog
+                  </td>
+                </tr>
+              ) : (
+                filteredItems.map(item => {
                 const isLow = item.stock <= item.lowStockThreshold;
                 return (
                   <tr key={item.id} className="hover:bg-slate-50/70 transition">
@@ -203,7 +231,8 @@ export default function InventoryView({ state, onUpdateStock }) {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>
@@ -263,6 +292,136 @@ export default function InventoryView({ state, onUpdateStock }) {
                   className="px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white rounded-xl text-xs font-bold"
                 >
                   Save New Count
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add New Product Modal */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
+            <h4 className="font-bold text-slate-800 text-base">Add New Product to Inventory</h4>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newItemForm.name.trim()) return;
+                onAddItem({
+                  ...newItemForm,
+                  stock: Number(newItemForm.stock) || 0,
+                  costPrice: Number(newItemForm.costPrice) || 0,
+                  sellingPrice: Number(newItemForm.sellingPrice) || 0,
+                  lowStockThreshold: Number(newItemForm.lowStockThreshold) || 5,
+                });
+                setNewItemForm({
+                  name: '',
+                  nameBn: '',
+                  category: 'Grains & Rice',
+                  stock: '',
+                  unit: 'kg',
+                  costPrice: '',
+                  sellingPrice: '',
+                  lowStockThreshold: '5'
+                });
+                setIsAddModalOpen(false);
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2">
+                  <label className="font-bold text-slate-600 block mb-1">Product Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Miniket Rice (50kg)"
+                    value={newItemForm.name}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, name: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Bengali Name (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. মিনিকেট চাল"
+                    value={newItemForm.nameBn}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, nameBn: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Category</label>
+                  <input
+                    type="text"
+                    value={newItemForm.category}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, category: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Initial Stock</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    placeholder="0"
+                    value={newItemForm.stock}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, stock: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Unit</label>
+                  <select
+                    value={newItemForm.unit}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, unit: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="kg">kg</option>
+                    <option value="liters">liters</option>
+                    <option value="pcs">pcs</option>
+                    <option value="packs">packs</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Cost Price (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={newItemForm.costPrice}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, costPrice: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Selling Price (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    placeholder="0"
+                    value={newItemForm.sellingPrice}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, sellingPrice: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="px-3 py-2 text-xs font-semibold text-slate-500"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white rounded-xl text-xs font-bold"
+                >
+                  Save Product
                 </button>
               </div>
             </form>

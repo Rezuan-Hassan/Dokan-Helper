@@ -1,14 +1,71 @@
 /**
- * Dokan Helper — Unified Data & Gemini AI Service Layer
- * 
+ * Dokan Helper — Unified Supabase Data & Multi-Model AI Service Layer
+ *
  * ARCHITECTURE:
- * Server-side proxy architecture routing through `/api/gemini`.
- * API key is NEVER exposed to the frontend browser bundle.
- * Fully context-aware: passes live customer and inventory snapshots
- * so Gemini links to exact existing record IDs instead of duplicating.
+ * - Database & Auth: Supabase (PostgreSQL + Auth + RLS), scoped to `user.id`.
+ * - Strict Schema Sanitization: Only exact snake_case columns are sent to Supabase.
+ * - Offline Resilience: Lightweight read-caching in `localStorage`.
+ * - AI Proxy: Server-side proxy routing through `/api/gemini` (zero client key exposure).
  */
 
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { hybridRetrieve } from '../utils/hybridRetrieval';
+
+// -------------------------------------------------------------
+// STRICT SUPABASE SCHEMA WHITELIST & PAYLOAD SANITIZER
+// -------------------------------------------------------------
+
+const ALLOWED_COLUMNS = {
+  shops: ['id', 'shop_name', 'owner_name', 'phone'],
+  inventory: [
+    'user_id',
+    'name',
+    'category',
+    'quantity',
+    'unit',
+    'buy_price',
+    'sell_price',
+    'low_stock_threshold',
+    'supplier',
+    'updated_at',
+  ],
+  customers: [
+    'user_id',
+    'name',
+    'phone',
+    'address',
+    'notes',
+    'total_due',
+    'updated_at',
+  ],
+  transactions: [
+    'user_id',
+    'type',
+    'item_name',
+    'quantity',
+    'unit',
+    'unit_price',
+    'amount',
+    'profit',
+    'payment_method',
+    'category',
+    'status',
+    'customer_id',
+    'customer_name',
+    'note',
+  ],
+};
+
+function sanitizePayload(table, rawPayload) {
+  const allowed = ALLOWED_COLUMNS[table] || [];
+  const clean = {};
+  for (const key of allowed) {
+    if (rawPayload[key] !== undefined) {
+      clean[key] = rawPayload[key];
+    }
+  }
+  return clean;
+}
 
 // Bengali to English digit translation map
 const BENGALI_DIGIT_MAP = {
@@ -31,305 +88,267 @@ export function formatTaka(amount = 0) {
   return `৳ ${num.toLocaleString('en-IN')}`;
 }
 
-// -------------------------------------------------------------
-// DEFAULT DEMO DATA (Realistic Bangladeshi Grocery / Dokan)
-// -------------------------------------------------------------
-export const INITIAL_DEMO_DATA = {
-  shopInfo: {
-    name: "Bismillah General Store",
-    nameBn: "বিসমিল্লাহ্ জেনারেল স্টোর",
-    proprietor: "Md. Rafiqul Islam",
-    location: "Mirpur-10, Dhaka",
-    contact: "+880 1712-345678",
-    balance: 42850,
-  },
-  inventory: [
-    {
-      id: "inv-1",
-      name: "Miniket Rice (50kg Bag)",
-      nameBn: "মিনিকেট চাল (৫০ কেজি)",
-      category: "Grains & Rice",
-      stock: 45,
-      unit: "kg",
-      lowStockThreshold: 15,
-      costPrice: 72,
-      sellingPrice: 80,
-      sku: "RICE-MINI-01"
-    },
-    {
-      id: "inv-2",
-      name: "Rupchanda Soybean Oil (20L)",
-      nameBn: "রূপচাঁদা সয়াবিন তেল (২০ লিটার)",
-      category: "Cooking Essentials",
-      stock: 18,
-      unit: "liters",
-      lowStockThreshold: 10,
-      costPrice: 175,
-      sellingPrice: 190,
-      sku: "OIL-RUP-20L"
-    },
-    {
-      id: "inv-3",
-      name: "Farm Fresh Brown Eggs",
-      nameBn: "ফার্মের লাল ডিম",
-      category: "Dairy & Eggs",
-      stock: 110,
-      unit: "pcs",
-      lowStockThreshold: 40,
-      costPrice: 11.5,
-      sellingPrice: 13.5,
-      sku: "EGG-FARM-01"
-    },
-    {
-      id: "inv-4",
-      name: "Red Lentils / Deshi Mosur Dal",
-      nameBn: "দেশি মসুর ডাল",
-      category: "Pulses",
-      stock: 14,
-      unit: "kg",
-      lowStockThreshold: 8,
-      costPrice: 130,
-      sellingPrice: 145,
-      sku: "DAL-MOSUR-01"
-    },
-    {
-      id: "inv-5",
-      name: "Fresh Refined Sugar",
-      nameBn: "ফ্রেশ পরিশোধিত চিনি",
-      category: "Sweeteners",
-      stock: 7, // Low Stock (< 10)
-      unit: "kg",
-      lowStockThreshold: 12,
-      costPrice: 125,
-      sellingPrice: 138,
-      sku: "SUGAR-FRESH-01"
-    },
-    {
-      id: "inv-6",
-      name: "Pran Milk Powder (400g)",
-      nameBn: "প্রাণ গুঁড়ো দুধ (৪০০ গ্রাম)",
-      category: "Dairy & Eggs",
-      stock: 3, // Low Stock (< 5)
-      unit: "packs",
-      lowStockThreshold: 8,
-      costPrice: 380,
-      sellingPrice: 420,
-      sku: "MILK-PRAN-400"
-    },
-    {
-      id: "inv-7",
-      name: "Teer Whole Wheat Atta (2kg)",
-      nameBn: "তীর আটা (২ কেজি প্যাকেট)",
-      category: "Flour & Bakery",
-      stock: 22,
-      unit: "packs",
-      lowStockThreshold: 6,
-      costPrice: 110,
-      sellingPrice: 125,
-      sku: "ATTA-TEER-2KG"
-    }
-  ],
-  customersBaki: [
-    {
-      id: "baki-1",
-      customerName: "Rahim Mia",
-      customerNameBn: "রহিম মিয়া",
-      phone: "01723-998877",
-      address: "House 14, Road 4, Section 10",
-      totalDue: 1850,
-      lastTransactionDate: "2026-11-18",
-      itemsNote: "Chal 5kg, Tel 2L, Dal 1kg",
-      status: "unpaid"
-    },
-    {
-      id: "baki-2",
-      customerName: "Karim Store (Wholesale Tea Stall)",
-      customerNameBn: "করিম স্টোর (চা স্টল)",
-      phone: "01819-445566",
-      address: "Corner Stall, Bus Stand",
-      totalDue: 3400,
-      lastTransactionDate: "2026-11-19",
-      itemsNote: "Sugar 10kg, Milk Powder 2 packs",
-      status: "unpaid"
-    },
-    {
-      id: "baki-3",
-      customerName: "Sumon Bhai (Neighbor)",
-      customerNameBn: "সুমন ভাই",
-      phone: "01912-332211",
-      address: "Flat 3B, Bismillah Mansion",
-      totalDue: 620,
-      lastTransactionDate: "2026-11-16",
-      itemsNote: "Eggs 1 hali, Soap, Mosur Dal",
-      status: "unpaid"
-    },
-    {
-      id: "baki-4",
-      customerName: "Alamgir Hossain (School Teacher)",
-      customerNameBn: "আলমগীর হোসেন (মাস্টার সাব)",
-      phone: "01678-554433",
-      address: "Block C, Lane 2",
-      totalDue: 1150,
-      lastTransactionDate: "2026-11-14",
-      itemsNote: "Miniket Chal 10kg",
-      status: "unpaid"
-    }
-  ],
-  transactions: [
-    {
-      id: "tx-101",
-      type: "sale",
-      description: "Sold 5 kg Miniket Rice + 1L Oil",
-      descriptionBn: "৫ কেজি মিনিকেট চাল ও ১লি তেল বিক্রি",
-      amount: 590,
-      paymentMethod: "Cash",
-      timestamp: "Today, 04:15 PM",
-      dateKey: "2026-11-19",
-      customer: "Walk-in Customer",
-      matchedInventoryId: "inv-1",
-      quantityDeducted: 5
-    },
-    {
-      id: "tx-102",
-      type: "expense",
-      description: "Shop Electricity Bill (DESCO November)",
-      descriptionBn: "দোকানের বিদ্যুৎ বিল (ডেসকো)",
-      amount: 1450,
-      paymentMethod: "bKash",
-      timestamp: "Today, 02:30 PM",
-      dateKey: "2026-11-19",
-      customer: "DESCO Pre-paid"
-    },
-    {
-      id: "tx-103",
-      type: "baki",
-      description: "Karim Store took 2L Soybean Oil on due",
-      descriptionBn: "করিম স্টোর ২ লিটার সয়াবিন তেল বাকিতে নিল",
-      amount: 380,
-      paymentMethod: "Baki / Credit",
-      timestamp: "Today, 11:20 AM",
-      dateKey: "2026-11-19",
-      customer: "Karim Store (Wholesale Tea Stall)",
-      matchedInventoryId: "inv-2",
-      quantityDeducted: 2
-    },
-    {
-      id: "tx-104",
-      type: "sale",
-      description: "Sold 12 Farm Brown Eggs",
-      descriptionBn: "১২ পিস ডিম বিক্রি",
-      amount: 162,
-      paymentMethod: "Cash",
-      timestamp: "Today, 09:45 AM",
-      dateKey: "2026-11-19",
-      customer: "Local Buyer",
-      matchedInventoryId: "inv-3",
-      quantityDeducted: 12
-    },
-    {
-      id: "tx-105",
-      type: "expense",
-      description: "Wholesale Delivery Van & Rickshaw Fare",
-      descriptionBn: "কারওয়ান বাজার মালামাল আনয়ন ভ্যান ও রিকশা ভাড়া",
-      amount: 350,
-      paymentMethod: "Cash",
-      timestamp: "Yesterday, 07:15 PM",
-      dateKey: "2026-11-18",
-      customer: "Transport Expense"
-    },
-    {
-      id: "tx-106",
-      type: "sale",
-      description: "Sold 2 packs Teer Atta + 1kg Sugar",
-      descriptionBn: "২ প্যাকেট তীর আটা ও ১ কেজি চিনি",
-      amount: 388,
-      paymentMethod: "Nagad",
-      timestamp: "Yesterday, 05:20 PM",
-      dateKey: "2026-11-18",
-      customer: "Farhana Begum"
-    },
-    {
-      id: "tx-107",
-      type: "baki",
-      description: "Rahim Mia took 5kg Miniket Rice on credit",
-      descriptionBn: "রহিম মিয়া ৫ কেজি মিনিকেট চাল বাকিতে নিলেন",
-      amount: 400,
-      paymentMethod: "Baki / Credit",
-      timestamp: "Yesterday, 11:00 AM",
-      dateKey: "2026-11-18",
-      customer: "Rahim Mia",
-      matchedInventoryId: "inv-1",
-      quantityDeducted: 5
-    },
-    {
-      id: "tx-108",
-      type: "sale",
-      description: "Sold 2kg Mosur Dal",
-      descriptionBn: "২ কেজি মসুর ডাল বিক্রি",
-      amount: 290,
-      paymentMethod: "Cash",
-      timestamp: "Nov 17, 03:10 PM",
-      dateKey: "2026-11-17",
-      customer: "Uncle Rafiq"
-    }
-  ],
-  weeklyTrends: [
-    { day: "Fri", date: "Nov 13", sales: 8400, expenses: 1900, bakiGiven: 1200 },
-    { day: "Sat", date: "Nov 14", sales: 11200, expenses: 2400, bakiGiven: 1650 },
-    { day: "Sun", date: "Nov 15", sales: 9100, expenses: 1400, bakiGiven: 900 },
-    { day: "Mon", date: "Nov 16", sales: 7800, expenses: 3100, bakiGiven: 850 },
-    { day: "Tue", date: "Nov 17", sales: 10450, expenses: 1650, bakiGiven: 1400 },
-    { day: "Wed", date: "Nov 18", sales: 12300, expenses: 2100, bakiGiven: 1850 },
-    { day: "Thu (Today)", date: "Nov 19", sales: 8950, expenses: 1800, bakiGiven: 780 }
-  ]
-};
+/**
+ * Builds a 7-day cashflow trend array dynamically from real transaction records.
+ */
+export function buildWeeklyTrends(transactions = []) {
+  const days = [];
+  const today = new Date();
 
-const STORAGE_KEY = "dokan_helper_state_v1";
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const dateKey = d.toISOString().split('T')[0];
+    const dayName = i === 0
+      ? 'Today'
+      : d.toLocaleDateString('en-US', { weekday: 'short' });
+    const dateLabel = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+    const dayTxs = transactions.filter((tx) => tx.dateKey === dateKey);
+    const sales = dayTxs
+      .filter((tx) => tx.type === 'sale')
+      .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+    const expenses = dayTxs
+      .filter((tx) => tx.type === 'expense')
+      .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+    const bakiGiven = dayTxs
+      .filter((tx) => tx.type === 'baki')
+      .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+    days.push({
+      day: dayName,
+      date: dateLabel,
+      dateKey,
+      sales,
+      expenses,
+      bakiGiven,
+    });
+  }
+
+  return days;
+}
+
+export function createEmptyDokanState(shopOverrides = {}) {
+  return {
+    shopInfo: {
+      id: shopOverrides.id || null,
+      name: shopOverrides.name || 'My Dokan',
+      proprietor: shopOverrides.proprietor || '',
+      contact: shopOverrides.contact || '',
+    },
+    inventory: [],
+    customersBaki: [],
+    transactions: [],
+    weeklyTrends: buildWeeklyTrends([]),
+  };
+}
 
 // -------------------------------------------------------------
-// STATE MANAGEMENT & PERSISTENCE
+// OFFLINE READ-CACHE HELPERS (localStorage)
 // -------------------------------------------------------------
 
-export function getDokanState() {
+const CACHE_KEY_PREFIX = 'dokan_cloud_cache_v2_';
+let activeInMemoryState = createEmptyDokanState();
+
+export function getCachedDokanState(userId) {
+  if (!userId) return createEmptyDokanState();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_DEMO_DATA));
-      return INITIAL_DEMO_DATA;
+    const raw = localStorage.getItem(`${CACHE_KEY_PREFIX}${userId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      activeInMemoryState = parsed;
+      return parsed;
     }
-    return JSON.parse(raw);
   } catch (err) {
-    console.error("Failed to load dokan state from localStorage:", err);
-    return INITIAL_DEMO_DATA;
+    console.warn('Failed to read offline cache:', err);
+  }
+  return createEmptyDokanState();
+}
+
+export function saveCachedDokanState(userId, state) {
+  activeInMemoryState = state;
+  if (!userId) return;
+  try {
+    localStorage.setItem(`${CACHE_KEY_PREFIX}${userId}`, JSON.stringify(state));
+  } catch (err) {
+    console.warn('Failed to write offline cache:', err);
   }
 }
 
-export function saveDokanState(newState) {
+export function clearCachedDokanState(userId) {
+  activeInMemoryState = createEmptyDokanState();
+  if (!userId) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(newState));
+    localStorage.removeItem(`${CACHE_KEY_PREFIX}${userId}`);
   } catch (err) {
-    console.error("Failed to save dokan state:", err);
+    console.warn('Failed to clear offline cache:', err);
   }
 }
 
-export function resetDokanDemoData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_DEMO_DATA));
-  return INITIAL_DEMO_DATA;
+// -------------------------------------------------------------
+// SUPABASE ROW -> UI STATE MAPPERS
+// -------------------------------------------------------------
+
+function mapShopRow(row, user) {
+  if (!row) {
+    const meta = user?.user_metadata || {};
+    return {
+      id: user?.id || null,
+      name: meta.shop_name || 'My Dokan',
+      proprietor: meta.owner_name || '',
+      contact: meta.phone || '',
+    };
+  }
+  return {
+    id: row.id,
+    name: row.shop_name || 'My Dokan',
+    proprietor: row.owner_name || '',
+    contact: row.phone || '',
+  };
+}
+
+function mapInventoryRow(row) {
+  return {
+    id: row.id,
+    name: row.name || 'Unnamed Item',
+    nameBn: '',
+    category: row.category || 'General',
+    stock: Math.max(0, Number(row.quantity) || 0),
+    unit: row.unit || 'pcs',
+    lowStockThreshold: Number(row.low_stock_threshold) || 5,
+    costPrice: Number(row.buy_price) || 0,
+    sellingPrice: Number(row.sell_price) || 0,
+    supplier: row.supplier || '',
+    sku: `SKU-${String(row.id).slice(0, 6).toUpperCase()}`,
+  };
+}
+
+function mapCustomerRow(row) {
+  const totalDue = Math.max(0, Number(row.total_due) || 0);
+  const dateSource = row.updated_at || row.created_at;
+  return {
+    id: row.id,
+    customerName: row.name || 'Customer',
+    customerNameBn: '',
+    phone: row.phone || '',
+    address: row.address || '',
+    totalDue,
+    lastTransactionDate: dateSource ? new Date(dateSource).toISOString().split('T')[0] : '',
+    itemsNote: row.notes || '',
+    status: totalDue === 0 ? 'paid' : 'unpaid',
+  };
+}
+
+function mapTransactionRow(row) {
+  const createdAt = row.created_at ? new Date(row.created_at) : new Date();
+  const dateKey = createdAt.toISOString().split('T')[0];
+  const timestamp = createdAt.toLocaleString('en-GB', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const description = row.note || (row.item_name ? `${row.type === 'expense' ? 'Expense' : 'Sale'}: ${row.item_name}` : 'Transaction');
+
+  return {
+    id: row.id,
+    type: row.type || 'sale',
+    description,
+    descriptionBn: '',
+    itemName: row.item_name || '',
+    quantity: row.quantity !== null && row.quantity !== undefined ? Number(row.quantity) : null,
+    unit: row.unit || '',
+    unitPrice: row.unit_price !== null && row.unit_price !== undefined ? Number(row.unit_price) : null,
+    amount: Number(row.amount) || 0,
+    profit: Number(row.profit) || 0,
+    paymentMethod: row.payment_method || 'Cash',
+    category: row.category || 'General',
+    status: row.status || 'completed',
+    customerId: row.customer_id || null,
+    customer: row.customer_name || 'Walk-in Customer',
+    note: row.note || '',
+    timestamp,
+    dateKey,
+  };
+}
+
+/**
+ * Loads the authenticated user's shop, inventory, customers, and transactions from Supabase.
+ * Falls back gracefully to localStorage read-cache if offline.
+ */
+export async function fetchDokanState(user) {
+  if (!user?.id || !isSupabaseConfigured || !supabase) {
+    return { state: createEmptyDokanState(), syncStatus: 'offline_cache' };
+  }
+
+  const userId = user.id;
+
+  try {
+    const [shopRes, invRes, custRes, txRes] = await Promise.all([
+      supabase.from('shops').select('*').eq('id', userId).maybeSingle(),
+      supabase.from('inventory').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
+      supabase.from('customers').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
+      supabase.from('transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
+    ]);
+
+    if (shopRes.error) throw shopRes.error;
+    if (invRes.error) throw invRes.error;
+    if (custRes.error) throw custRes.error;
+    if (txRes.error) throw txRes.error;
+
+    // Ensure shop row exists if user signed up with email confirmation enabled
+    let shopRow = shopRes.data;
+    if (!shopRow && user.user_metadata?.shop_name) {
+      const { data: insertedShop } = await supabase
+        .from('shops')
+        .upsert(
+          sanitizePayload('shops', {
+            id: userId,
+            shop_name: user.user_metadata.shop_name,
+            owner_name: user.user_metadata.owner_name || '',
+            phone: user.user_metadata.phone || null,
+          })
+        )
+        .select('*')
+        .maybeSingle();
+      if (insertedShop) shopRow = insertedShop;
+    }
+
+    const transactions = (txRes.data || []).map(mapTransactionRow);
+    const inventory = (invRes.data || []).map(mapInventoryRow);
+    const customersBaki = (custRes.data || []).map(mapCustomerRow);
+    const shopInfo = mapShopRow(shopRow, user);
+
+    const state = {
+      shopInfo,
+      inventory,
+      customersBaki,
+      transactions,
+      weeklyTrends: buildWeeklyTrends(transactions),
+    };
+
+    saveCachedDokanState(userId, state);
+    return { state, syncStatus: 'synced' };
+  } catch (err) {
+    console.warn('Supabase fetch failed, falling back to local offline cache:', err.message);
+    const cached = getCachedDokanState(userId);
+    return { state: cached, syncStatus: 'offline_cache' };
+  }
 }
 
 // -------------------------------------------------------------
-// LOCAL CONTEXT-AWARE FALLBACK PARSER (Stage-Demo Safety Net)
+// LOCAL CONTEXT-AWARE FALLBACK PARSER (Offline Safety Net)
 // -------------------------------------------------------------
 
-function parseLocalFallback(rawInput, context) {
+function parseLocalFallback(rawInput, stateSnapshot) {
   const normalized = normalizeBengaliNumerals(rawInput.trim().toLowerCase());
   const original = rawInput.trim();
-  const currentState = getDokanState();
-  const inventoryList = currentState.inventory;
-  const customerList = currentState.customersBaki;
+  const currentState = stateSnapshot || activeInMemoryState || createEmptyDokanState();
+  const inventoryList = currentState.inventory || [];
+  const customerList = currentState.customersBaki || [];
 
-  // 1. Detect Action Type
-  let type = "sale";
+  let type = 'sale';
 
   const bakiPaymentKeywords = [
     'baki shodh', 'shodh dilo', 'shodh', 'baki dilo', 'baki payment', 'baki porishodh',
@@ -347,18 +366,17 @@ function parseLocalFallback(rawInput, context) {
   ];
 
   if (bakiPaymentKeywords.some(kw => normalized.includes(kw))) {
-    type = "baki_payment";
+    type = 'baki_payment';
   } else if (restockKeywords.some(kw => normalized.includes(kw))) {
-    type = "restock";
+    type = 'restock';
   } else if (expenseKeywords.some(kw => normalized.includes(kw))) {
-    type = "expense";
+    type = 'expense';
   } else if (bakiAddKeywords.some(kw => normalized.includes(kw))) {
-    type = "baki_add";
+    type = 'baki_add';
   } else {
-    type = "sale";
+    type = 'sale';
   }
 
-  // 2. Extract Amount
   let amount = 0;
   const takaRegex = /(\d+(?:\.\d+)?)\s*(?:taka|tk|৳|টাকা|ট)/i;
   const matchTaka = normalized.match(takaRegex);
@@ -372,7 +390,6 @@ function parseLocalFallback(rawInput, context) {
     }
   }
 
-  // 3. Extract Quantity & Unit
   let quantity = null;
   let unit = null;
   const qtyRegex = /(\d+(?:\.\d+)?)\s*(kg|kilo|কেজি|liter|liters|লিটার|\bl\b|pcs|hali|হালি|pack|packs|প্যাকেট|\bta\b|টি|পিস)(?!\w)/i;
@@ -390,73 +407,66 @@ function parseLocalFallback(rawInput, context) {
     else if (['pack', 'packs', 'প্যাকেট'].includes(matchedUnit)) unit = 'packs';
   }
 
-  // 4. Inventory Match by Item Name & Exact ID
+  // Case-insensitive match against live inventory
   let matchedItem = null;
   let matchedInventoryId = null;
 
-  const itemDictionary = [
-    { id: "inv-1", name: "Miniket Rice (50kg Bag)", keys: ['miniket', 'chal', 'chaul', 'rice', 'মিনিকেট', 'চাল'] },
-    { id: "inv-2", name: "Rupchanda Soybean Oil (20L)", keys: ['soybean', 'tel', 'oil', 'rupchanda', 'সয়াবিন', 'তেল', 'রূপচাঁদা'] },
-    { id: "inv-3", name: "Farm Fresh Brown Eggs", keys: ['egg', 'dim', 'eggs', 'ডিম', 'ফার্মের ডিম'] },
-    { id: "inv-4", name: "Red Lentils / Deshi Mosur Dal", keys: ['dal', 'daal', 'mosur', 'lentil', 'ডাল', 'মসুর ডাল'] },
-    { id: "inv-5", name: "Fresh Refined Sugar", keys: ['sugar', 'chini', 'সিনি', 'চিনি'] },
-    { id: "inv-6", name: "Pran Milk Powder (400g)", keys: ['milk', 'dudh', 'pran', 'powder', 'গুঁড়ো দুধ', 'দুধ'] },
-    { id: "inv-7", name: "Teer Whole Wheat Atta (2kg)", keys: ['atta', 'teer', 'আটা', 'ময়দা'] }
-  ];
-
-  for (const item of itemDictionary) {
-    if (item.keys.some(k => normalized.includes(k))) {
-      matchedItem = item.name;
-      matchedInventoryId = item.id;
-      const invObj = inventoryList.find(i => i.id === item.id);
-      if (invObj && !unit) unit = invObj.unit;
+  for (const invObj of inventoryList) {
+    const nameLower = (invObj.name || '').toLowerCase();
+    const tokens = nameLower.split(/[\s()/,-]+/).filter(t => t.length >= 3);
+    if (
+      (nameLower && normalized.includes(nameLower)) ||
+      tokens.some(t => normalized.includes(t))
+    ) {
+      matchedItem = invObj.name;
+      matchedInventoryId = invObj.id;
+      if (!unit) unit = invObj.unit;
       break;
     }
   }
 
-  // 5. Customer Match by Exact ID & Clean Name
+  // Case-insensitive match against live customers
   let customerName = null;
   let matchedCustomerId = null;
 
   for (const c of customerList) {
-    const cleanName = c.customerName.toLowerCase();
+    const cleanName = (c.customerName || '').toLowerCase();
     const shortFirst = cleanName.split(' ')[0];
-    const cleanBn = (c.customerNameBn || '').toLowerCase();
-    if (normalized.includes(cleanName) || normalized.includes(shortFirst) || (cleanBn && normalized.includes(cleanBn))) {
+    if (
+      (cleanName && normalized.includes(cleanName)) ||
+      (shortFirst && shortFirst.length >= 2 && normalized.includes(shortFirst))
+    ) {
       customerName = c.customerName;
       matchedCustomerId = c.id;
       break;
     }
   }
 
-  // Fallback customer pattern
   if (!customerName && (type === 'baki_add' || type === 'baki_payment')) {
     const namePattern = /([a-zA-Z\u0980-\u09FF]+)\s+(bhai|mia|store|chachu|kaku|saheb|ভাই|মিয়া|স্টোর|সাহেব)/i;
     const matchCust = original.match(namePattern);
     if (matchCust) {
       customerName = matchCust[0].trim();
     } else {
-      customerName = "Walk-in Customer";
+      customerName = 'Walk-in Customer';
     }
   }
 
-  if (type === "expense") {
-    customerName = "Operating Expense";
+  if (type === 'expense') {
+    customerName = 'Operating Expense';
   }
 
-  if (!amount || amount <= 0) amount = 350;
-
-  let title = "";
-  if (type === "baki_payment") {
-    title = `Baki Payment: ${customerName || 'Customer'} paid ৳${amount}`;
-  } else if (type === "baki_add") {
+  let title = '';
+  if (type === 'baki_payment') {
+    title = `Baki Payment: ${customerName || 'Customer'} paid ${formatTaka(amount)}`;
+  } else if (type === 'baki_add') {
     title = `Baki (Due): ${matchedItem || 'Groceries'} - ${customerName || 'Customer'}`;
-  } else if (type === "restock") {
-    title = `Restock: ${quantity ? `${quantity} ${unit} ` : ''}${matchedItem || 'Inventory Stock'}`;
-  } else if (type === "sale") {
+  } else if (type === 'restock') {
+    title = `Restock: ${quantity ? `${quantity} ${unit || 'units'} ` : ''}${matchedItem || 'Inventory Stock'}`;
+  } else if (type === 'sale') {
     title = matchedItem
       ? `Sale: ${quantity ? `${quantity}${unit || ' units'} ` : ''}${matchedItem}`
-      : `Retail Sale (৳ ${amount})`;
+      : `Retail Sale (${formatTaka(amount)})`;
   } else {
     title = `Expense: ${matchedItem || 'Shop Expense'}`;
   }
@@ -464,6 +474,7 @@ function parseLocalFallback(rawInput, context) {
   return {
     success: true,
     isOfflineFallback: true,
+    provider: 'Local Parser (Offline Fallback)',
     source: 'Local Parser (Offline Fallback)',
     rawPrompt: original,
     parsed: {
@@ -476,8 +487,8 @@ function parseLocalFallback(rawInput, context) {
       matchedInventoryId,
       customerName: customerName || (type === 'expense' ? 'Operating Expense' : 'Walk-in Customer'),
       matchedCustomerId,
-      confidence: 94,
-      reasoning: `Context matched: ${type} ${matchedCustomerId ? `(Linked to ${customerName})` : ''} ${matchedInventoryId ? `(Linked to ${matchedItem})` : ''}`
+      confidence: 88,
+      reasoning: `Local fallback match: ${type} ${matchedCustomerId ? `(Linked to ${customerName})` : ''} ${matchedInventoryId ? `(Linked to ${matchedItem})` : ''}`
     }
   };
 }
@@ -486,25 +497,19 @@ function parseLocalFallback(rawInput, context) {
 // NATURAL LANGUAGE AI PARSER (Passes Live Shop Context)
 // -------------------------------------------------------------
 
-/**
- * Extracts transaction details by calling secure server-side proxy `/api/gemini`.
- * Passes current app state (bakiList, inventory) so Gemini can link exact records.
- * 
- * @param {string} rawInput 
- */
-export async function parseVoiceOrTextCommand(rawInput) {
+export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
   if (!rawInput || !rawInput.trim()) {
-    throw new Error("No command text provided");
+    throw new Error('No command text provided');
   }
 
-  const currentState = getDokanState();
+  const currentState = stateSnapshot || activeInMemoryState || createEmptyDokanState();
   const context = {
-    bakiList: currentState.customersBaki.map(c => ({
+    bakiList: (currentState.customersBaki || []).map(c => ({
       id: c.id,
       customerName: c.customerName,
       amount: c.totalDue
     })),
-    inventory: currentState.inventory.map(i => ({
+    inventory: (currentState.inventory || []).map(i => ({
       id: i.id,
       name: i.name,
       stock: i.stock,
@@ -531,7 +536,6 @@ export async function parseVoiceOrTextCommand(rawInput) {
       if (json.success && !json.fallback && json.data) {
         const d = json.data;
 
-        // Verify or resolve matched inventory
         let finalItemId = d.matchedItemId || null;
         let finalItemName = d.itemName || null;
         let finalUnit = d.unit || null;
@@ -541,10 +545,20 @@ export async function parseVoiceOrTextCommand(rawInput) {
           if (inv) {
             finalItemName = inv.name;
             if (!finalUnit) finalUnit = inv.unit;
+          } else {
+            finalItemId = null;
+          }
+        } else if (finalItemName) {
+          const invByName = currentState.inventory.find(
+            i => i.name.trim().toLowerCase() === finalItemName.trim().toLowerCase()
+          );
+          if (invByName) {
+            finalItemId = invByName.id;
+            finalItemName = invByName.name;
+            if (!finalUnit) finalUnit = invByName.unit;
           }
         }
 
-        // Verify or resolve matched customer
         let finalCustId = d.matchedCustomerId || null;
         let finalCustName = d.customerName || null;
 
@@ -552,20 +566,30 @@ export async function parseVoiceOrTextCommand(rawInput) {
           const cust = currentState.customersBaki.find(c => c.id === finalCustId);
           if (cust) {
             finalCustName = cust.customerName;
+          } else {
+            finalCustId = null;
+          }
+        } else if (finalCustName) {
+          const custByName = currentState.customersBaki.find(
+            c => c.customerName.trim().toLowerCase() === finalCustName.trim().toLowerCase()
+          );
+          if (custByName) {
+            finalCustId = custByName.id;
+            finalCustName = custByName.customerName;
           }
         }
 
-        let title = "";
-        const actionType = d.type || "sale";
+        let title = '';
+        const actionType = d.type || 'sale';
         const amt = Number(d.amount) || 0;
 
-        if (actionType === "baki_payment") {
+        if (actionType === 'baki_payment') {
           title = `Baki Payment: ${finalCustName || 'Customer'} paid ${formatTaka(amt)}`;
-        } else if (actionType === "baki_add") {
+        } else if (actionType === 'baki_add') {
           title = `Baki (Due): ${finalItemName || 'Groceries'} - ${finalCustName || 'Customer'}`;
-        } else if (actionType === "restock") {
+        } else if (actionType === 'restock') {
           title = `Restock: ${d.quantity ? `${d.quantity} ${finalUnit || 'units'} ` : ''}${finalItemName || 'Inventory Stock'}`;
-        } else if (actionType === "sale") {
+        } else if (actionType === 'sale') {
           title = `Sale: ${d.quantity ? `${d.quantity} ${finalUnit || 'units'} ` : ''}${finalItemName || 'Retail Sale'}`;
         } else {
           title = `Expense: ${finalItemName || 'Shop Operating Expense'}`;
@@ -596,15 +620,14 @@ export async function parseVoiceOrTextCommand(rawInput) {
       }
     }
   } catch (err) {
-    console.warn("Server-side Gemini call failed, using local fallback parser:", err);
+    console.warn('Server-side AI call failed, using local fallback parser:', err);
   }
 
-  // Graceful offline fallback with live context
-  return parseLocalFallback(rawInput, context);
+  return parseLocalFallback(rawInput, currentState);
 }
 
 // -------------------------------------------------------------
-// RECEIPT SCANNER (Gemini Multimodal Vision + Local Fallback)
+// RECEIPT SCANNER (Gemini Multimodal Vision + Safe Fallback)
 // -------------------------------------------------------------
 
 export async function scanReceiptWithGemini(base64Image, mimeType = 'image/jpeg') {
@@ -622,19 +645,19 @@ export async function scanReceiptWithGemini(base64Image, mimeType = 'image/jpeg'
       const json = await res.json();
       if (json.success && !json.fallback && json.data) {
         const d = json.data;
-        const lineItems = Array.isArray(d.lineItems) && d.lineItems.length > 0 
-          ? d.lineItems 
+        const lineItems = Array.isArray(d.lineItems) && d.lineItems.length > 0
+          ? d.lineItems
           : [{ name: d.item || 'Scanned Items', qty: d.quantity || '1', total: d.amount || 0 }];
 
         const modelProvider = json.provider || json.source || 'Gemini 3.8 Flash Vision';
 
         return {
           receiptId: `GEMINI-${Math.floor(1000 + Math.random() * 9000)}`,
-          vendor: d.vendor || d.customer || "Counter Memo",
+          vendor: d.vendor || d.customer || 'Counter Memo',
           date: new Date().toLocaleDateString('en-GB'),
-          transactionType: d.type || "expense",
+          transactionType: d.type || 'expense',
           category: d.type === 'sale' ? 'Counter Sales' : 'Inventory Restock',
-          customerName: d.customer || d.vendor || "Supplier",
+          customerName: d.customer || d.vendor || 'Supplier',
           lineItems: lineItems.map(item => ({
             name: item.name || 'Item',
             qty: parseFloat(item.qty) || 1,
@@ -650,307 +673,509 @@ export async function scanReceiptWithGemini(base64Image, mimeType = 'image/jpeg'
       }
     }
   } catch (err) {
-    console.warn("Gemini receipt scan failed, using fallback preset:", err);
+    console.warn('Gemini receipt scan failed:', err);
   }
 
-  return simulateReceiptScan('wholesale_memo');
+  throw new Error('Could not extract receipt details. Please check your connection or enter manually.');
 }
 
-export async function simulateReceiptScan(presetType = "wholesale_memo") {
-  await new Promise(resolve => setTimeout(resolve, 1000));
-
-  if (presetType === "customer_counter_slip") {
-    return {
-      receiptId: `REC-${Math.floor(1000 + Math.random() * 9000)}`,
-      vendor: "Counter Retail Cash Memo",
-      date: new Date().toLocaleDateString('en-GB'),
-      transactionType: "sale",
-      category: "Daily Sales",
-      customerName: "Counter Customer",
-      lineItems: [
-        { name: "Miniket Rice", qty: 5, unit: "kg", unitPrice: 80, total: 400, matchedInventoryId: "inv-1" },
-        { name: "Farm Fresh Brown Eggs", qty: 12, unit: "pcs", unitPrice: 13.5, total: 162, matchedInventoryId: "inv-3" },
-        { name: "Fresh Refined Sugar", qty: 2, unit: "kg", unitPrice: 138, total: 276, matchedInventoryId: "inv-5" }
-      ],
-      totalAmount: 838,
-      confidence: 96,
-      source: 'Preset OCR'
-    };
-  }
-
+export async function simulateReceiptScan(presetType = 'wholesale_memo') {
+  await new Promise(resolve => setTimeout(resolve, 600));
   return {
-    receiptId: `MEMO-${Math.floor(10000 + Math.random() * 90000)}`,
-    vendor: "Kaptan Bazar Wholesale Rice & Oil Agency",
+    receiptId: `MANUAL-${Math.floor(1000 + Math.random() * 9000)}`,
+    vendor: presetType === 'customer_counter_slip' ? 'Counter Sales Entry' : 'Supplier Purchase Entry',
     date: new Date().toLocaleDateString('en-GB'),
-    transactionType: "expense",
-    category: "Inventory Restock",
-    customerName: "Wholesale Supplier",
-    lineItems: [
-      { name: "Rupchanda Soybean Oil (20L)", qty: 2, unit: "liters", unitPrice: 175, total: 3500, matchedInventoryId: "inv-2" },
-      { name: "Red Lentils (Mosur Dal)", qty: 10, unit: "kg", unitPrice: 130, total: 1300, matchedInventoryId: "inv-4" },
-      { name: "Transport van coolie charge", qty: 1, unit: "trip", unitPrice: 200, total: 200 }
-    ],
-    totalAmount: 5000,
-    confidence: 95,
-    source: 'Preset OCR'
+    transactionType: presetType === 'customer_counter_slip' ? 'sale' : 'expense',
+    category: presetType === 'customer_counter_slip' ? 'Daily Sales' : 'Inventory Restock',
+    customerName: presetType === 'customer_counter_slip' ? 'Walk-in Customer' : 'Wholesale Supplier',
+    lineItems: [],
+    totalAmount: 0,
+    confidence: 100,
+    source: 'Manual Receipt Template'
   };
 }
 
 // -------------------------------------------------------------
-// TRANSACTION EXECUTION & ACCURATE STATE UPDATE (HITL Approved)
+// SUPABASE ATOMIC TRANSACTION & INVENTORY MUTATIONS
 // -------------------------------------------------------------
 
-export async function confirmTransaction(txData) {
-  const state = getDokanState();
-  const todayKey = new Date().toISOString().split('T')[0];
-  const now = new Date();
-  const timeFormatted = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const amount = Number(txData.amount) || 0;
+export async function confirmTransaction(txData, currentState, userId) {
+  if (!userId || !supabase) {
+    throw new Error('Authentication required to save transactions.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const amount = Math.max(0, Number(txData.amount) || 0);
   const quantity = txData.quantity ? Number(txData.quantity) : null;
-  const actionType = txData.type; // 'sale' | 'expense' | 'baki_add' | 'baki_payment' | 'restock' | 'baki'
+  const actionType = String(txData.type || 'sale').trim().toLowerCase(); // 'sale' | 'expense' | 'baki_add' | 'baki_payment' | 'restock' | 'baki'
 
-  let message = "";
+  let message = '';
 
-  // 1. Handle Baki Payment (Clearing / paying existing customer dues)
-  if (actionType === 'baki_payment') {
-    let customerIndex = -1;
+  // Case-insensitive customer resolver (memory + DB ilike check to avoid duplicates)
+  const resolveCustomer = async () => {
     if (txData.matchedCustomerId) {
-      customerIndex = state.customersBaki.findIndex(c => c.id === txData.matchedCustomerId);
+      const byId = (currentState.customersBaki || []).find(c => c.id === txData.matchedCustomerId);
+      if (byId) return byId;
     }
-    if (customerIndex === -1 && txData.customerName) {
-      const targetName = txData.customerName.toLowerCase();
-      customerIndex = state.customersBaki.findIndex(
-        c => c.customerName.toLowerCase().includes(targetName) || targetName.includes(c.customerName.toLowerCase().split(' ')[0])
-      );
+    const cleanName = (txData.customerName || '').trim();
+    if (!cleanName || ['walk-in customer', 'operating expense', 'wholesale supplier'].includes(cleanName.toLowerCase())) {
+      return null;
     }
+    const targetLower = cleanName.toLowerCase();
+    const localMatch = (currentState.customersBaki || []).find(
+      c =>
+        c.customerName.trim().toLowerCase() === targetLower ||
+        c.customerName.toLowerCase().includes(targetLower) ||
+        targetLower.includes(c.customerName.toLowerCase().split(' ')[0])
+    );
+    if (localMatch) return localMatch;
 
-    if (customerIndex !== -1) {
-      const cust = state.customersBaki[customerIndex];
-      const previousDue = cust.totalDue;
-      cust.totalDue = Math.max(0, cust.totalDue - amount);
-      if (cust.totalDue === 0) {
-        cust.status = "paid";
-      }
-      cust.lastTransactionDate = todayKey;
-      message = `${cust.customerName} paid ${formatTaka(amount)}. Remaining due: ${formatTaka(cust.totalDue)}`;
+    // Fallback DB case-insensitive check
+    const { data: dbMatch } = await supabase
+      .from('customers')
+      .select('*')
+      .eq('user_id', userId)
+      .ilike('name', cleanName)
+      .maybeSingle();
+    return dbMatch ? mapCustomerRow(dbMatch) : null;
+  };
+
+  // Case-insensitive inventory resolver (memory + DB ilike check)
+  const resolveInventoryItem = async () => {
+    if (txData.matchedInventoryId) {
+      const byId = (currentState.inventory || []).find(i => i.id === txData.matchedInventoryId);
+      if (byId) return byId;
+    }
+    const itemName = (txData.matchedItem || txData.itemName || '').trim();
+    if (!itemName) return null;
+    const localMatch = (currentState.inventory || []).find(
+      i => i.name.trim().toLowerCase() === itemName.toLowerCase()
+    );
+    if (localMatch) return localMatch;
+
+    const { data: dbMatch } = await supabase
+      .from('inventory')
+      .select('*')
+      .eq('user_id', userId)
+      .ilike('name', itemName)
+      .maybeSingle();
+    return dbMatch ? mapInventoryRow(dbMatch) : null;
+  };
+
+  // Helper to update inventory quantity safely (clamped >= 0)
+  const adjustInventoryStock = async (item, delta) => {
+    if (!item || !delta) return null;
+    const nextQuantity = Math.max(0, Number(item.stock || 0) + delta);
+    const { error } = await supabase
+      .from('inventory')
+      .update(
+        sanitizePayload('inventory', {
+          quantity: nextQuantity,
+          updated_at: nowIso,
+        })
+      )
+      .eq('id', item.id)
+      .eq('user_id', userId);
+    if (error) throw error;
+    return { item, nextQuantity };
+  };
+
+  const matchedItemObj = await resolveInventoryItem();
+  const unitPrice = quantity && quantity > 0
+    ? Math.round((amount / quantity) * 100) / 100
+    : (matchedItemObj?.sellingPrice || amount);
+
+  // 1. Baki Payment (Customer clears / pays existing due)
+  if (actionType === 'baki_payment') {
+    const cust = await resolveCustomer();
+    if (cust) {
+      const nextDue = Math.max(0, Number(cust.totalDue || 0) - amount);
+      const { error: custErr } = await supabase
+        .from('customers')
+        .update(
+          sanitizePayload('customers', {
+            total_due: nextDue,
+            updated_at: nowIso,
+          })
+        )
+        .eq('id', cust.id)
+        .eq('user_id', userId);
+      if (custErr) throw custErr;
+      message = `${cust.customerName} paid ${formatTaka(amount)}. Remaining due: ${formatTaka(nextDue)}`;
     } else {
       message = `Recorded payment of ${formatTaka(amount)} from ${txData.customerName || 'Customer'}`;
     }
 
-    // Record as cash inflow
-    state.transactions.unshift({
-      id: `tx-${Date.now()}`,
-      type: 'sale',
-      description: `Baki Payment: ${txData.customerName || 'Customer'} paid due`,
-      descriptionBn: `বাকি পরিশোধ: ${txData.customerName || 'গ্রাহক'}`,
-      amount,
-      paymentMethod: 'Cash',
-      timestamp: `Today, ${timeFormatted}`,
-      dateKey: todayKey,
-      customer: txData.customerName || 'Customer'
-    });
-
-    // Update today's sales
-    const lastTrend = state.weeklyTrends[state.weeklyTrends.length - 1];
-    lastTrend.sales += amount;
-
-  } else if (actionType === 'baki_add' || actionType === 'baki') {
-    // 2. Handle Adding to Baki (Customer taking on credit)
-    let customerIndex = -1;
-    if (txData.matchedCustomerId) {
-      customerIndex = state.customersBaki.findIndex(c => c.id === txData.matchedCustomerId);
-    }
-    if (customerIndex === -1 && txData.customerName) {
-      const targetName = txData.customerName.toLowerCase();
-      customerIndex = state.customersBaki.findIndex(
-        c => c.customerName.toLowerCase().includes(targetName) || targetName.includes(c.customerName.toLowerCase().split(' ')[0])
+    const { error: txErr } = await supabase
+      .from('transactions')
+      .insert(
+        sanitizePayload('transactions', {
+          user_id: userId,
+          type: 'sale',
+          item_name: 'Baki Payment',
+          quantity: null,
+          unit: null,
+          unit_price: amount,
+          amount,
+          profit: 0,
+          payment_method: 'Cash',
+          category: 'Baki Settlement',
+          status: 'completed',
+          customer_id: cust?.id || null,
+          customer_name: cust?.customerName || txData.customerName || 'Customer',
+          note: `Baki Payment: ${cust?.customerName || txData.customerName || 'Customer'} paid ${formatTaka(amount)}`,
+        })
       );
-    }
+    if (txErr) throw txErr;
 
-    if (customerIndex !== -1) {
-      // Accurately update existing customer without duplicate!
-      const cust = state.customersBaki[customerIndex];
-      cust.totalDue += amount;
-      cust.status = "unpaid";
-      cust.lastTransactionDate = todayKey;
-      if (txData.title) cust.itemsNote = txData.title;
-      message = `Updated ${cust.customerName}'s due to ${formatTaka(cust.totalDue)} (+${formatTaka(amount)})`;
+  // 2. Add Baki (Customer takes goods on credit)
+  } else if (actionType === 'baki_add' || actionType === 'baki') {
+    let cust = await resolveCustomer();
+    let customerId = cust?.id || null;
+    const customerName = cust?.customerName || (txData.customerName || 'Customer').trim();
+
+    if (cust) {
+      const nextDue = Math.max(0, Number(cust.totalDue || 0) + amount);
+      const { error: custErr } = await supabase
+        .from('customers')
+        .update(
+          sanitizePayload('customers', {
+            total_due: nextDue,
+            notes: txData.title || cust.itemsNote || 'Groceries',
+            updated_at: nowIso,
+          })
+        )
+        .eq('id', cust.id)
+        .eq('user_id', userId);
+      if (custErr) throw custErr;
+      message = `Updated ${cust.customerName}'s due to ${formatTaka(nextDue)} (+${formatTaka(amount)})`;
     } else {
-      // New customer only if no existing match
-      const newCustName = txData.customerName || "Customer";
-      state.customersBaki.unshift({
-        id: `baki-${Date.now()}`,
-        customerName: newCustName,
-        customerNameBn: newCustName,
-        phone: "01700-000000",
-        address: "Local Customer",
-        totalDue: amount,
-        lastTransactionDate: todayKey,
-        itemsNote: txData.title || "Groceries",
-        status: "unpaid"
-      });
-      message = `Added new due of ${formatTaka(amount)} for ${newCustName}`;
+      const { data: insertedCust, error: newCustErr } = await supabase
+        .from('customers')
+        .insert(
+          sanitizePayload('customers', {
+            user_id: userId,
+            name: customerName,
+            phone: txData.phone || null,
+            address: txData.address || null,
+            notes: txData.title || 'Groceries',
+            total_due: amount,
+            updated_at: nowIso,
+          })
+        )
+        .select('id')
+        .maybeSingle();
+      if (newCustErr) throw newCustErr;
+      customerId = insertedCust?.id || null;
+      message = `Added new due of ${formatTaka(amount)} for ${customerName}`;
     }
 
-    // Deduct inventory if matched item
-    if (txData.matchedInventoryId && quantity && quantity > 0) {
-      const invIndex = state.inventory.findIndex(i => i.id === txData.matchedInventoryId);
-      if (invIndex !== -1) {
-        state.inventory[invIndex].stock = Math.max(0, state.inventory[invIndex].stock - quantity);
-      }
+    if (matchedItemObj && quantity && quantity > 0) {
+      await adjustInventoryStock(matchedItemObj, -quantity);
     }
 
-    state.transactions.unshift({
-      id: `tx-${Date.now()}`,
-      type: 'baki',
-      description: txData.title || `Baki: ${txData.customerName || 'Customer'}`,
-      descriptionBn: txData.descriptionBn || "",
-      amount,
-      paymentMethod: 'Baki / Credit',
-      timestamp: `Today, ${timeFormatted}`,
-      dateKey: todayKey,
-      customer: txData.customerName || 'Customer',
-      matchedInventoryId: txData.matchedInventoryId || null,
-      quantityDeducted: quantity
-    });
+    const { error: txErr } = await supabase
+      .from('transactions')
+      .insert(
+        sanitizePayload('transactions', {
+          user_id: userId,
+          type: 'baki',
+          item_name: matchedItemObj?.name || txData.matchedItem || 'Groceries',
+          quantity,
+          unit: txData.unit || matchedItemObj?.unit || null,
+          unit_price: unitPrice,
+          amount,
+          profit: matchedItemObj && quantity ? Math.max(0, amount - (matchedItemObj.costPrice || 0) * quantity) : 0,
+          payment_method: 'Baki / Credit',
+          category: txData.category || matchedItemObj?.category || 'Baki Credit',
+          status: 'unpaid',
+          customer_id: customerId,
+          customer_name: customerName,
+          note: txData.title || `Baki: ${customerName}`,
+        })
+      );
+    if (txErr) throw txErr;
 
-    const lastTrend = state.weeklyTrends[state.weeklyTrends.length - 1];
-    lastTrend.bakiGiven = (lastTrend.bakiGiven || 0) + amount;
-
+  // 3. Restock (Auto-creates or updates inventory + logs expense)
   } else if (actionType === 'restock') {
-    // 3. Handle Restock (Adds stock to inventory)
-    if (txData.matchedInventoryId && quantity && quantity > 0) {
-      const invIndex = state.inventory.findIndex(i => i.id === txData.matchedInventoryId);
-      if (invIndex !== -1) {
-        state.inventory[invIndex].stock += quantity;
-        message = `Restocked ${quantity} ${state.inventory[invIndex].unit} of ${state.inventory[invIndex].name}. New stock: ${state.inventory[invIndex].stock}`;
+    const restockName = (matchedItemObj?.name || txData.itemName || txData.matchedItem || '').trim();
+    const restockQty = Math.max(0, Number(quantity) || 0);
+    const restockUnit = (txData.unit || matchedItemObj?.unit || 'pcs').trim();
+    const computedBuyPrice = amount > 0 && restockQty > 0
+      ? Math.round((amount / restockQty) * 100) / 100
+      : null;
+
+    if (matchedItemObj) {
+      const nextQuantity = Math.max(0, Number(matchedItemObj.stock || 0) + restockQty);
+      const updateFields = {
+        quantity: nextQuantity,
+        unit: restockUnit || matchedItemObj.unit,
+        updated_at: nowIso,
+      };
+      if (computedBuyPrice !== null) {
+        updateFields.buy_price = computedBuyPrice;
       }
+      const { error: invUpdateErr } = await supabase
+        .from('inventory')
+        .update(sanitizePayload('inventory', updateFields))
+        .eq('id', matchedItemObj.id)
+        .eq('user_id', userId);
+      if (invUpdateErr) throw invUpdateErr;
+      message = `Restocked ${restockQty} ${restockUnit} of ${matchedItemObj.name}. New stock: ${nextQuantity}`;
+    } else if (restockName) {
+      const { error: invInsertErr } = await supabase
+        .from('inventory')
+        .insert(
+          sanitizePayload('inventory', {
+            user_id: userId,
+            name: restockName,
+            category: txData.category || 'Grocery',
+            quantity: restockQty,
+            unit: restockUnit,
+            buy_price: computedBuyPrice || 0,
+            sell_price: 0,
+            low_stock_threshold: 5,
+            updated_at: nowIso,
+          })
+        );
+      if (invInsertErr) throw invInsertErr;
+      message = `Added ${restockQty} ${restockUnit} of ${restockName} to inventory`;
     } else {
       message = `Recorded restock purchase (${formatTaka(amount)})`;
     }
 
-    state.transactions.unshift({
-      id: `tx-${Date.now()}`,
-      type: 'expense',
-      description: txData.title || `Restock Inventory`,
-      descriptionBn: txData.descriptionBn || "",
-      amount,
-      paymentMethod: txData.paymentMethod || 'Cash',
-      timestamp: `Today, ${timeFormatted}`,
-      dateKey: todayKey,
-      customer: txData.customerName || 'Wholesale Supplier',
-      matchedInventoryId: txData.matchedInventoryId || null,
-      quantityDeducted: quantity
-    });
+    const { error: txErr } = await supabase
+      .from('transactions')
+      .insert(
+        sanitizePayload('transactions', {
+          user_id: userId,
+          type: 'expense',
+          item_name: restockName || 'Inventory Restock',
+          quantity: restockQty > 0 ? restockQty : quantity,
+          unit: restockUnit || null,
+          unit_price: computedBuyPrice || unitPrice,
+          amount,
+          profit: 0,
+          payment_method: txData.paymentMethod || 'Cash',
+          category: 'Inventory Restock',
+          status: 'completed',
+          customer_id: null,
+          customer_name: txData.customerName || 'Wholesale Supplier',
+          note: txData.title || `Restock: ${restockName || 'Inventory'}`,
+        })
+      );
+    if (txErr) throw txErr;
 
-    const lastTrend = state.weeklyTrends[state.weeklyTrends.length - 1];
-    lastTrend.expenses += amount;
-
+  // 4. Sale (Deducts inventory + logs sale)
   } else if (actionType === 'sale') {
-    // 4. Handle Regular Sale
-    if (txData.matchedInventoryId && quantity && quantity > 0) {
-      const invIndex = state.inventory.findIndex(i => i.id === txData.matchedInventoryId);
-      if (invIndex !== -1) {
-        state.inventory[invIndex].stock = Math.max(0, state.inventory[invIndex].stock - quantity);
-      }
+    if (matchedItemObj && quantity && quantity > 0) {
+      await adjustInventoryStock(matchedItemObj, -quantity);
     }
 
-    state.transactions.unshift({
-      id: `tx-${Date.now()}`,
-      type: 'sale',
-      description: txData.title || `Retail Sale`,
-      descriptionBn: txData.descriptionBn || "",
-      amount,
-      paymentMethod: txData.paymentMethod || 'Cash',
-      timestamp: `Today, ${timeFormatted}`,
-      dateKey: todayKey,
-      customer: txData.customerName || 'Walk-in Customer',
-      matchedInventoryId: txData.matchedInventoryId || null,
-      quantityDeducted: quantity
-    });
+    const computedProfit = matchedItemObj && quantity
+      ? Math.max(0, amount - (matchedItemObj.costPrice || 0) * quantity)
+      : 0;
 
-    const lastTrend = state.weeklyTrends[state.weeklyTrends.length - 1];
-    lastTrend.sales += amount;
+    const { error: txErr } = await supabase
+      .from('transactions')
+      .insert(
+        sanitizePayload('transactions', {
+          user_id: userId,
+          type: 'sale',
+          item_name: matchedItemObj?.name || txData.matchedItem || 'Retail Sale',
+          quantity,
+          unit: txData.unit || matchedItemObj?.unit || null,
+          unit_price: unitPrice,
+          amount,
+          profit: computedProfit,
+          payment_method: txData.paymentMethod || 'Cash',
+          category: txData.category || matchedItemObj?.category || 'Retail Sale',
+          status: 'completed',
+          customer_id: null,
+          customer_name: txData.customerName || 'Walk-in Customer',
+          note: txData.title || 'Retail Sale',
+        })
+      );
+    if (txErr) throw txErr;
     message = `Sale recorded: ${formatTaka(amount)}`;
 
+  // 5. Operating Expense
   } else {
-    // 5. Handle Expense
-    state.transactions.unshift({
-      id: `tx-${Date.now()}`,
-      type: 'expense',
-      description: txData.title || `Shop Expense`,
-      descriptionBn: txData.descriptionBn || "",
-      amount,
-      paymentMethod: txData.paymentMethod || 'Cash',
-      timestamp: `Today, ${timeFormatted}`,
-      dateKey: todayKey,
-      customer: txData.customerName || 'Operating Expense'
-    });
-
-    const lastTrend = state.weeklyTrends[state.weeklyTrends.length - 1];
-    lastTrend.expenses += amount;
+    const { error: txErr } = await supabase
+      .from('transactions')
+      .insert(
+        sanitizePayload('transactions', {
+          user_id: userId,
+          type: 'expense',
+          item_name: txData.matchedItem || 'Shop Expense',
+          quantity,
+          unit: txData.unit || null,
+          unit_price: amount,
+          amount,
+          profit: 0,
+          payment_method: txData.paymentMethod || 'Cash',
+          category: txData.category || 'Operating Expense',
+          status: 'completed',
+          customer_id: null,
+          customer_name: txData.customerName || 'Operating Expense',
+          note: txData.title || 'Shop Expense',
+        })
+      );
+    if (txErr) throw txErr;
     message = `Expense recorded: ${formatTaka(amount)}`;
   }
 
-  saveDokanState(state);
-
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
   return {
     success: true,
-    state,
-    message
+    state: freshState,
+    message,
   };
 }
 
-export async function markBakiPaid(bakiId) {
-  const state = getDokanState();
-  const custIndex = state.customersBaki.findIndex(c => c.id === bakiId);
-
-  if (custIndex === -1) {
-    throw new Error("Customer due record not found");
+export async function markBakiPaid(bakiId, currentState, userId) {
+  if (!userId || !supabase) {
+    throw new Error('Authentication required.');
   }
 
-  const customer = state.customersBaki[custIndex];
-  const paidAmount = customer.totalDue;
-  customer.totalDue = 0;
-  customer.status = "paid";
+  const customer = (currentState.customersBaki || []).find(c => c.id === bakiId);
+  if (!customer) {
+    throw new Error('Customer due record not found');
+  }
 
-  const now = new Date();
-  const timeFormatted = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const paidAmount = Math.max(0, Number(customer.totalDue) || 0);
+  const nowIso = new Date().toISOString();
 
-  state.transactions.unshift({
-    id: `tx-paid-${Date.now()}`,
-    type: "sale",
-    description: `Baki Cleared: ${customer.customerName}`,
-    descriptionBn: `বাকি পরিশোধ: ${customer.customerNameBn || customer.customerName}`,
-    amount: paidAmount,
-    paymentMethod: "Cash",
-    timestamp: `Today, ${timeFormatted}`,
-    dateKey: new Date().toISOString().split('T')[0],
-    customer: customer.customerName
-  });
+  const { error: custErr } = await supabase
+    .from('customers')
+    .update(
+      sanitizePayload('customers', {
+        total_due: 0,
+        updated_at: nowIso,
+      })
+    )
+    .eq('id', bakiId)
+    .eq('user_id', userId);
+  if (custErr) throw custErr;
 
-  const lastTrend = state.weeklyTrends[state.weeklyTrends.length - 1];
-  lastTrend.sales += paidAmount;
+  const { error: txErr } = await supabase
+    .from('transactions')
+    .insert(
+      sanitizePayload('transactions', {
+        user_id: userId,
+        type: 'sale',
+        item_name: 'Baki Settlement',
+        quantity: null,
+        unit: null,
+        unit_price: paidAmount,
+        amount: paidAmount,
+        profit: 0,
+        payment_method: 'Cash',
+        category: 'Baki Settlement',
+        status: 'completed',
+        customer_id: bakiId,
+        customer_name: customer.customerName,
+        note: `Baki Cleared: ${customer.customerName}`,
+      })
+    );
+  if (txErr) throw txErr;
 
-  saveDokanState(state);
-
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
   return {
     success: true,
-    state,
-    message: `${customer.customerName} cleared ${formatTaka(paidAmount)} due.`
+    state: freshState,
+    message: `${customer.customerName} cleared ${formatTaka(paidAmount)} due.`,
   };
+}
+
+export async function updateInventoryStock(itemId, newStockCount, userId) {
+  if (!userId || !supabase) throw new Error('Authentication required.');
+  const safeStock = Math.max(0, Number(newStockCount) || 0);
+  const { error } = await supabase
+    .from('inventory')
+    .update(
+      sanitizePayload('inventory', {
+        quantity: safeStock,
+        updated_at: new Date().toISOString(),
+      })
+    )
+    .eq('id', itemId)
+    .eq('user_id', userId);
+  if (error) throw error;
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
+  return freshState;
+}
+
+export async function addInventoryItem(itemData, userId) {
+  if (!userId || !supabase) throw new Error('Authentication required.');
+  const cleanName = (itemData.name || '').trim();
+  if (!cleanName) throw new Error('Product name is required.');
+
+  const nowIso = new Date().toISOString();
+  const addedQty = Math.max(0, Number(itemData.stock) || 0);
+
+  // Case-insensitive check to avoid duplicate inventory rows
+  const { data: existing } = await supabase
+    .from('inventory')
+    .select('*')
+    .eq('user_id', userId)
+    .ilike('name', cleanName)
+    .maybeSingle();
+
+  if (existing) {
+    const { error: updateErr } = await supabase
+      .from('inventory')
+      .update(
+        sanitizePayload('inventory', {
+          quantity: Math.max(0, Number(existing.quantity || 0) + addedQty),
+          buy_price: itemData.costPrice ? Number(itemData.costPrice) : existing.buy_price,
+          sell_price: itemData.sellingPrice ? Number(itemData.sellingPrice) : existing.sell_price,
+          updated_at: nowIso,
+        })
+      )
+      .eq('id', existing.id)
+      .eq('user_id', userId);
+    if (updateErr) throw updateErr;
+  } else {
+    const { error } = await supabase
+      .from('inventory')
+      .insert(
+        sanitizePayload('inventory', {
+          user_id: userId,
+          name: cleanName,
+          category: itemData.category || 'General',
+          quantity: addedQty,
+          unit: itemData.unit || 'pcs',
+          buy_price: Math.max(0, Number(itemData.costPrice) || 0),
+          sell_price: Math.max(0, Number(itemData.sellingPrice) || 0),
+          low_stock_threshold: Math.max(0, Number(itemData.lowStockThreshold) || 5),
+          supplier: itemData.supplier || null,
+          updated_at: nowIso,
+        })
+      );
+    if (error) throw error;
+  }
+
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
+  return freshState;
 }
 
 // -------------------------------------------------------------
-// DYNAMIC AI BUSINESS INSIGHTS (Gemini + Local Fallback)
+// DYNAMIC AI BUSINESS INSIGHTS (Gemini / Groq + Local Fallback)
 // -------------------------------------------------------------
 
 export async function getLiveGeminiInsights(state) {
+  if (!state || (state.transactions.length === 0 && state.inventory.length === 0 && state.customersBaki.length === 0)) {
+    return generateBusinessInsights(state);
+  }
+
   try {
     const todaySales = state.weeklyTrends[state.weeklyTrends.length - 1]?.sales || 0;
     const todayExpenses = state.weeklyTrends[state.weeklyTrends.length - 1]?.expenses || 0;
     const totalBaki = state.customersBaki.reduce((sum, c) => sum + (c.totalDue || 0), 0);
-    const lowStockItems = state.inventory.filter(i => i.stock <= i.lowStockThreshold).map(i => `${i.name} (${i.stock} ${i.unit})`);
+    const lowStockItems = state.inventory
+      .filter(i => i.stock <= i.lowStockThreshold)
+      .map(i => `${i.name} (${i.stock} ${i.unit})`);
 
     const res = await fetch('/api/gemini', {
       method: 'POST',
@@ -976,47 +1201,60 @@ export async function getLiveGeminiInsights(state) {
       }
     }
   } catch (err) {
-    console.warn("Gemini insights call failed, using local insights:", err);
+    console.warn('AI insights call failed, using local insights:', err);
   }
 
   return generateBusinessInsights(state);
 }
 
 export function generateBusinessInsights(state) {
+  if (!state) return [];
   const insights = [];
 
-  const lowStockItems = state.inventory.filter(i => i.stock <= i.lowStockThreshold);
+  const lowStockItems = (state.inventory || []).filter(i => i.stock <= i.lowStockThreshold);
   if (lowStockItems.length > 0) {
-    const itemNames = lowStockItems.map(i => `${i.name} (${i.stock} ${i.unit})`).join(", ");
+    const itemNames = lowStockItems.map(i => `${i.name} (${i.stock} ${i.unit})`).join(', ');
     insights.push({
-      id: "insight-stock",
-      type: "warning",
+      id: 'insight-stock',
+      type: 'warning',
       title: `${lowStockItems.length} Products Low on Stock`,
-      desc: `Reorder needed: ${itemNames}. Peak customer demand occurs in the evening.`,
-      actionText: "Inventory"
+      desc: `Reorder needed: ${itemNames}.`,
+      actionText: 'Inventory'
     });
   }
 
-  const totalDue = state.customersBaki.reduce((sum, c) => sum + (c.totalDue || 0), 0);
-  if (totalDue > 5000) {
+  const totalDue = (state.customersBaki || []).reduce((sum, c) => sum + (c.totalDue || 0), 0);
+  if (totalDue > 0) {
     const topDebtor = [...state.customersBaki].sort((a, b) => b.totalDue - a.totalDue)[0];
     insights.push({
-      id: "insight-baki",
-      type: "tip",
-      title: `Baki Collection (${formatTaka(totalDue)})`,
-      desc: `Send friendly SMS reminder to top customers. ${topDebtor.customerName} holds ${formatTaka(topDebtor.totalDue)}.`,
-      actionText: "Baki List"
+      id: 'insight-baki',
+      type: 'tip',
+      title: `Pending Baki (${formatTaka(totalDue)})`,
+      desc: topDebtor
+        ? `Top customer due: ${topDebtor.customerName} (${formatTaka(topDebtor.totalDue)}).`
+        : `Track and collect outstanding dues.`,
+      actionText: 'Baki List'
     });
   }
 
-  const todaySales = state.weeklyTrends[state.weeklyTrends.length - 1].sales;
-  insights.push({
-    id: "insight-sales",
-    type: "success",
-    title: "Strong Revenue Pace",
-    desc: `Today's gross sales reached ${formatTaka(todaySales)}. Miniket Rice and Brown Eggs lead volume.`,
-    actionText: "Trends"
-  });
+  const todaySales = state.weeklyTrends?.[state.weeklyTrends.length - 1]?.sales || 0;
+  if (todaySales > 0) {
+    insights.push({
+      id: 'insight-sales',
+      type: 'success',
+      title: "Today's Revenue",
+      desc: `Today's recorded sales reached ${formatTaka(todaySales)}.`,
+      actionText: 'Transactions'
+    });
+  } else if (insights.length === 0) {
+    insights.push({
+      id: 'insight-welcome',
+      type: 'success',
+      title: 'Your Shop is Ready',
+      desc: 'Tap the microphone or type a sale, expense, or Baki command above to record your first entry.',
+      actionText: 'Add Inventory'
+    });
+  }
 
   return insights;
 }
@@ -1025,20 +1263,13 @@ export function generateBusinessInsights(state) {
 // "ASK YOUR SHOP" AI Q&A (Hybrid Retrieval + Multi-Model AI)
 // -------------------------------------------------------------
 
-/**
- * Handles shopkeeper questions (Bangla, Banglish, English) using
- * lightweight client-side hybrid retrieval + server-side multi-model Q&A
- * (Groq Llama 3.3 70B -> Gemini 2.5 Flash -> Local deterministic fallback).
- */
 export async function askShopQuestion(question, state) {
   if (!question || !question.trim()) {
-    throw new Error("No question provided");
+    throw new Error('No question provided');
   }
 
-  // 1. Client-side Hybrid Retrieval
   const retrievedContext = hybridRetrieve(question, state);
 
-  // 2. Query Multi-Model Backend
   try {
     const res = await fetch('/api/gemini', {
       method: 'POST',
@@ -1070,16 +1301,12 @@ export async function askShopQuestion(question, state) {
       }
     }
   } catch (err) {
-    console.warn("AI Shop Q&A failed, falling back to local hybrid answer:", err);
+    console.warn('AI Shop Q&A failed, falling back to local hybrid answer:', err);
   }
 
-  // 3. Deterministic Local Hybrid Fallback
   return generateDeterministicQaAnswer(question, retrievedContext);
 }
 
-/**
- * Deterministic local fallback answer when both AI endpoints are offline
- */
 function generateDeterministicQaAnswer(question, retrievedContext) {
   const { primaryIntent, metricsSummary, relevantBaki, relevantInventory } = retrievedContext;
 
@@ -1155,12 +1382,134 @@ function generateDeterministicQaAnswer(question, retrievedContext) {
 }
 
 // -------------------------------------------------------------
+// FULL-PAGE SMART ASSISTANT CHATBOT (Multi-Model + Hybrid Context)
+// -------------------------------------------------------------
+
+export async function sendAssistantChat({
+  message,
+  history = [],
+  state,
+  modelId = 'gemini-2.5-flash-lite',
+  provider = 'google',
+}) {
+  if (!message || !message.trim()) {
+    throw new Error('Message cannot be empty');
+  }
+
+  const currentState = state || activeInMemoryState || createEmptyDokanState();
+  const retrieved = hybridRetrieve(message, currentState);
+
+  const shopContext = {
+    shop: {
+      name: currentState.shopInfo?.name || 'My Dokan',
+      owner: currentState.shopInfo?.proprietor || '',
+    },
+    metricsSummary: retrieved.metricsSummary,
+    inventory: (currentState.inventory || []).slice(0, 40).map(i => ({
+      id: i.id,
+      name: i.name,
+      category: i.category,
+      stock: i.stock,
+      unit: i.unit,
+      sell_price: i.sellingPrice,
+      buy_price: i.costPrice,
+      low_stock_threshold: i.lowStockThreshold,
+    })),
+    customers: (currentState.customersBaki || []).slice(0, 40).map(c => ({
+      id: c.id,
+      name: c.customerName,
+      total_due: c.totalDue,
+      phone: c.phone,
+    })),
+    recentTransactions: (currentState.transactions || []).slice(0, 15).map(t => ({
+      type: t.type,
+      item_name: t.itemName,
+      quantity: t.quantity,
+      unit: t.unit,
+      amount: t.amount,
+      payment_method: t.paymentMethod,
+      customer_name: t.customer,
+      note: t.note || t.description,
+      date: t.dateKey,
+    })),
+  };
+
+  try {
+    const res = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'assistant_chat',
+        payload: {
+          message: message.trim(),
+          history: history.slice(-8).map(m => ({ role: m.role, content: m.content })),
+          shopContext,
+          modelId,
+          provider,
+        },
+      }),
+    });
+
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && !json.fallback && json.data) {
+        return {
+          success: true,
+          isOfflineFallback: false,
+          provider: json.provider || json.source || modelId,
+          mode: json.data.mode || 'answer',
+          reply: json.data.reply || '',
+          proposedAction: json.data.proposedAction || null,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('assistant_chat request failed, using offline fallback:', err);
+  }
+
+  // Graceful offline fallback
+  const lower = normalizeBengaliNumerals(message.toLowerCase());
+  const looksLikeAction = /\d/.test(lower) && /(bikri|bechlam|sold|sale|baki|due|khoroch|expense|bill|restock|kinlam|shodh|বিক্রি|বাকি|খরচ|কিনলাম|শোধ|টাকা|taka|tk)/i.test(lower);
+
+  if (looksLikeAction) {
+    const parsedRes = parseLocalFallback(message, currentState);
+    const p = parsedRes.parsed;
+    return {
+      success: true,
+      isOfflineFallback: true,
+      provider: 'Local Parser (Offline)',
+      mode: 'action',
+      reply: `I parsed your entry offline. Please review and confirm before saving:`,
+      proposedAction: {
+        type: p.type,
+        matchedItemId: p.matchedInventoryId,
+        item_name: p.matchedItem || p.title,
+        quantity: p.quantity,
+        unit: p.unit,
+        amount: p.amount,
+        payment_method: p.type === 'baki_add' ? 'Baki / Credit' : 'Cash',
+        matchedCustomerId: p.matchedCustomerId,
+        customer_name: p.customerName,
+        note: p.title,
+      },
+    };
+  }
+
+  const qaFallback = generateDeterministicQaAnswer(message, retrieved);
+  return {
+    success: true,
+    isOfflineFallback: true,
+    provider: qaFallback.source || 'Local Engine (Offline)',
+    mode: 'answer',
+    reply: `${qaFallback.answerBn ? qaFallback.answerBn + '\n\n' : ''}${qaFallback.answer}`,
+    proposedAction: null,
+  };
+}
+
+// -------------------------------------------------------------
 // 1-CLICK CSV EXPORT WITH UTF-8 BOM (\uFEFF) FOR EXCEL/SHEETS
 // -------------------------------------------------------------
 
-/**
- * Downloads CSV content as a file with UTF-8 BOM so Bengali script renders properly
- */
 export function exportToCsvWithBom(filename, csvContent) {
   const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = window.URL.createObjectURL(blob);
@@ -1173,32 +1522,24 @@ export function exportToCsvWithBom(filename, csvContent) {
   window.URL.revokeObjectURL(url);
 }
 
-/**
- * Exports transaction ledger to CSV with Bengali support
- */
 export function exportTransactionsCsv(transactions) {
-  const headers = "Transaction ID,Type,Description,Customer,Payment Method,Amount (BDT),Date Time\n";
+  const headers = 'Transaction ID,Type,Description,Customer,Payment Method,Amount (BDT),Date Time\n';
   const rows = transactions.map(t => {
     const desc = (t.description || '').replace(/"/g, '""');
     const cust = (t.customer || '').replace(/"/g, '""');
     const time = (t.timestamp || '').replace(/"/g, '""');
     return `"${t.id}","${t.type}","${desc}","${cust}","${t.paymentMethod || 'Cash'}","${t.amount}","${time}"`;
-  }).join("\n");
+  }).join('\n');
   exportToCsvWithBom('dokan-helper-transactions.csv', headers + rows);
 }
 
-/**
- * Exports current inventory catalog to CSV with Bengali support
- */
 export function exportInventoryCsv(inventory) {
-  const headers = "SKU,Product Name,Bengali Name,Category,Current Stock,Unit,Cost Price (BDT),Selling Price (BDT),Inventory Value (BDT),Status\n";
+  const headers = 'SKU,Product Name,Category,Current Stock,Unit,Buy Price (BDT),Sell Price (BDT),Inventory Value (BDT),Status\n';
   const rows = inventory.map(item => {
     const isLow = item.stock <= item.lowStockThreshold;
     const totalVal = Math.round(item.stock * item.sellingPrice);
     const name = (item.name || '').replace(/"/g, '""');
-    const nameBn = (item.nameBn || '').replace(/"/g, '""');
-    return `"${item.sku}","${name}","${nameBn}","${item.category}","${item.stock}","${item.unit}","${item.costPrice}","${item.sellingPrice}","${totalVal}","${isLow ? 'Low Stock' : 'Healthy'}"`;
-  }).join("\n");
+    return `"${item.sku}","${name}","${item.category}","${item.stock}","${item.unit}","${item.costPrice}","${item.sellingPrice}","${totalVal}","${isLow ? 'Low Stock' : 'Healthy'}"`;
+  }).join('\n');
   exportToCsvWithBom('dokan-helper-inventory.csv', headers + rows);
 }
-

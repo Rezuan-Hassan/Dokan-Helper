@@ -8,23 +8,33 @@ import DashboardView from './components/DashboardView';
 import InventoryView from './components/InventoryView';
 import BakiView from './components/BakiView';
 import TransactionsView from './components/TransactionsView';
-import ShopQaPanel from './components/ShopQaPanel';
+import RevenueView from './components/RevenueView';
+import SmartAssistantChat from './components/SmartAssistantChat';
 import DocsView from './components/DocsView';
+import AuthView from './components/AuthView';
 import Toast from './components/Toast';
 
-import { 
-  getDokanState, 
-  saveDokanState, 
-  resetDokanDemoData, 
-  parseVoiceOrTextCommand, 
+import { supabase, isSupabaseConfigured } from './lib/supabase';
+import {
+  createEmptyDokanState,
+  fetchDokanState,
+  clearCachedDokanState,
+  parseVoiceOrTextCommand,
   scanReceiptWithGemini,
-  confirmTransaction, 
+  confirmTransaction,
   markBakiPaid,
+  updateInventoryStock,
+  addInventoryItem,
   formatTaka
 } from './services/dokanApi';
 
 export default function App() {
-  const [state, setState] = useState(() => getDokanState());
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [syncStatus, setSyncStatus] = useState('synced');
+
+  const [state, setState] = useState(() => createEmptyDokanState());
   const [currentTab, setCurrentTab] = useState(() => {
     if (typeof window !== 'undefined' && window.location.pathname === '/docs') {
       return 'docs';
@@ -33,6 +43,15 @@ export default function App() {
   });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
+
+  // AI & HITL Modals
+  const [isProcessingCommand, setIsProcessingCommand] = useState(false);
+  const [parsedHitlData, setParsedHitlData] = useState(null);
+  const [isHitlModalOpen, setIsHitlModalOpen] = useState(false);
+
+  // Receipt Scan Modal
+  const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
+  const [receiptPreset, setReceiptPreset] = useState('wholesale_memo');
 
   const handleTabChange = (tabId) => {
     setCurrentTab(tabId);
@@ -56,14 +75,53 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // AI & HITL Modals
-  const [isProcessingCommand, setIsProcessingCommand] = useState(false);
-  const [parsedHitlData, setParsedHitlData] = useState(null);
-  const [isHitlModalOpen, setIsHitlModalOpen] = useState(false);
-  
-  // Receipt Scan Modal
-  const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
-  const [receiptPreset, setReceiptPreset] = useState('wholesale_memo');
+  // Initialize Supabase Auth Session & Listener
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!mounted) return;
+      setUser(session?.user || null);
+      setAuthLoading(false);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      setUser(session?.user || null);
+      if (!session?.user) {
+        setState(createEmptyDokanState());
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription?.unsubscribe();
+    };
+  }, []);
+
+  // Fetch user's live shop data whenever user authenticates
+  useEffect(() => {
+    if (!user) return;
+    let mounted = true;
+    setDataLoading(true);
+    fetchDokanState(user)
+      .then(({ state: loadedState, syncStatus: status }) => {
+        if (!mounted) return;
+        setState(loadedState);
+        setSyncStatus(status);
+      })
+      .finally(() => {
+        if (mounted) setDataLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user]);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -72,38 +130,40 @@ export default function App() {
     }, 4000);
   };
 
-  const handleResetData = () => {
-    if (window.confirm("Reset all store records back to clean demo data?")) {
-      const reset = resetDokanDemoData();
-      setState({ ...reset });
-      showToast("Store demo data reset to default", "info");
+  const handleSignOut = async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
     }
+    clearCachedDokanState(user?.id);
+    setUser(null);
+    setState(createEmptyDokanState());
+    showToast('Signed out cleanly', 'info');
   };
 
   const handleCommandSubmit = async (queryText) => {
     setIsProcessingCommand(true);
     try {
-      const result = await parseVoiceOrTextCommand(queryText);
+      const result = await parseVoiceOrTextCommand(queryText, state);
       setParsedHitlData(result);
       setIsHitlModalOpen(true);
     } catch (err) {
       console.error(err);
-      showToast("Could not parse command. Please check input.", "error");
+      showToast('Could not parse command. Please check input.', 'error');
     } finally {
       setIsProcessingCommand(false);
     }
   };
 
-  // Upload real receipt image file
   const handleUploadReceiptImage = async (base64Data, mimeType) => {
     setIsProcessingCommand(true);
     try {
-      showToast("Scanning receipt with Gemini Vision...", "info");
+      showToast('Scanning receipt with Gemini Vision...', 'info');
       const scanRes = await scanReceiptWithGemini(base64Data, mimeType);
       const primaryItem = scanRes.lineItems?.[0];
       setParsedHitlData({
         rawPrompt: `Receipt: ${scanRes.vendor}`,
-        source: scanRes.source || 'Gemini 2.5 Flash',
+        provider: scanRes.provider || scanRes.source || 'Gemini Vision',
+        source: scanRes.source || 'Gemini Vision',
         parsed: {
           type: scanRes.transactionType || 'expense',
           title: scanRes.vendor || 'Scanned Receipt',
@@ -120,7 +180,7 @@ export default function App() {
       setIsHitlModalOpen(true);
     } catch (err) {
       console.error(err);
-      showToast("Failed to process receipt image", "error");
+      showToast(err.message || 'Failed to process receipt image', 'error');
     } finally {
       setIsProcessingCommand(false);
     }
@@ -138,53 +198,109 @@ export default function App() {
 
   const handleConfirmHitl = async (finalTxData) => {
     try {
-      const res = await confirmTransaction(finalTxData);
+      const res = await confirmTransaction(finalTxData, state, user?.id);
       setState({ ...res.state });
+      setSyncStatus('synced');
       setIsHitlModalOpen(false);
       setParsedHitlData(null);
-      showToast(res.message, "success");
+      showToast(res.message, 'success');
     } catch (err) {
       console.error(err);
-      showToast("Failed to commit transaction", "error");
+      showToast(err.message || 'Failed to commit transaction to Supabase', 'error');
     }
   };
 
   const handleMarkPaid = async (bakiId) => {
     try {
-      const res = await markBakiPaid(bakiId);
+      const res = await markBakiPaid(bakiId, state, user?.id);
       setState({ ...res.state });
-      showToast(res.message, "success");
+      setSyncStatus('synced');
+      showToast(res.message, 'success');
     } catch (err) {
       console.error(err);
-      showToast("Error processing payment", "error");
+      showToast('Error processing payment', 'error');
     }
   };
 
-  const handleUpdateStock = (itemId, newStockCount) => {
-    const updated = { ...state };
-    const idx = updated.inventory.findIndex(i => i.id === itemId);
-    if (idx !== -1) {
-      updated.inventory[idx].stock = newStockCount;
-      saveDokanState(updated);
-      setState({ ...updated });
-      showToast(`Stock updated: ${updated.inventory[idx].name}`);
+  const handleUpdateStock = async (itemId, newStockCount) => {
+    try {
+      const freshState = await updateInventoryStock(itemId, newStockCount, user?.id);
+      setState({ ...freshState });
+      setSyncStatus('synced');
+      showToast('Inventory stock updated in Cloud');
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to update stock', 'error');
+    }
+  };
+
+  const handleAddInventoryItem = async (itemData) => {
+    try {
+      const freshState = await addInventoryItem(itemData, user?.id);
+      setState({ ...freshState });
+      setSyncStatus('synced');
+      showToast(`Added ${itemData.name} to inventory`);
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to add product', 'error');
     }
   };
 
   const handleAddNewBaki = async (newBakiData) => {
     try {
-      const res = await confirmTransaction(newBakiData);
+      const res = await confirmTransaction(newBakiData, state, user?.id);
       setState({ ...res.state });
-      showToast(`Recorded due of ${formatTaka(newBakiData.amount)} for ${newBakiData.customerName}`, "info");
+      setSyncStatus('synced');
+      showToast(`Recorded due of ${formatTaka(newBakiData.amount)} for ${newBakiData.customerName}`, 'info');
     } catch (err) {
       console.error(err);
-      showToast("Failed to record due", "error");
+      showToast('Failed to record due', 'error');
     }
   };
 
   const handleSendSms = (customer) => {
-    showToast(`📱 SMS reminder queued for ${customer.customerName} (${formatTaka(customer.totalDue)})`, "info");
+    showToast(`📱 SMS reminder queued for ${customer.customerName} (${formatTaka(customer.totalDue)})`, 'info');
   };
+
+  // PUBLIC ROUTE: /docs is always accessible without requiring login
+  if (currentTab === 'docs') {
+    return (
+      <div className="min-h-screen bg-cream-100 text-slate-800 font-sans p-4 sm:p-6 lg:p-8">
+        <DocsView
+          state={user ? state : null}
+          user={user}
+          onNavigateTab={(tab) => {
+            if (tab === 'dashboard' && !user) {
+              handleTabChange('dashboard');
+            } else {
+              handleTabChange(tab);
+            }
+          }}
+        />
+        <Toast toast={toast} onClose={() => setToast(null)} />
+      </div>
+    );
+  }
+
+  // Loading session check
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-cream-100 flex flex-col items-center justify-center p-4 font-sans">
+        <div className="w-8 h-8 border-3 border-brand-200 border-t-brand-600 rounded-full animate-spin mb-3" />
+        <p className="text-xs font-medium text-slate-500">Connecting to Dokan Cloud...</p>
+      </div>
+    );
+  }
+
+  // AUTH GATE: Protect main Dashboard routes
+  if (!user) {
+    return (
+      <AuthView
+        onAuthSuccess={(authedUser) => setUser(authedUser)}
+        onOpenDocs={() => handleTabChange('docs')}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-cream-100 text-slate-800 flex font-sans">
@@ -194,7 +310,7 @@ export default function App() {
         setCurrentTab={handleTabChange}
         isMobileOpen={isMobileOpen}
         setIsMobileOpen={setIsMobileOpen}
-        onResetData={handleResetData}
+        onSignOut={handleSignOut}
         state={state}
       />
 
@@ -204,108 +320,81 @@ export default function App() {
         <Header
           currentTab={currentTab}
           setIsMobileOpen={setIsMobileOpen}
-          onResetData={handleResetData}
+          onSignOut={handleSignOut}
           shopInfo={state.shopInfo}
+          syncStatus={syncStatus}
         />
 
         {/* Content Container */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
-          {/* Always Visible AI Command Bar */}
-          <section>
-            <CommandBar
-              onCommandSubmit={handleCommandSubmit}
-              onTriggerReceiptScan={handleTriggerReceiptScan}
-              onUploadReceiptImage={handleUploadReceiptImage}
-              isProcessing={isProcessingCommand}
-            />
-          </section>
-
-          {/* Active Tab View */}
-          {currentTab === 'dashboard' && (
-            <DashboardView
-              state={state}
-              onNavigateTab={handleTabChange}
-            />
-          )}
-
-          {currentTab === 'ai-assistant' && (
-            <div className="space-y-6">
-              {/* Ask Your Shop AI Q&A Panel */}
-              <ShopQaPanel state={state} />
-
-              <div className="glass-panel rounded-3xl p-6 shadow-glass">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-800">
-                      Context-Aware Multi-Model Engine
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Real-time inventory stock matching, debtor ledger linking & Groq/Gemini routing
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">
-                    Live Shop Context Active
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="p-4 rounded-2xl bg-white border border-slate-200/80">
-                    <span className="text-xl mb-1 block">⚡</span>
-                    <div className="font-bold text-xs text-slate-800">Multi-Model Routing</div>
-                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                      Gemini 2.5 Flash for multimodal parsing & Groq Llama 3.3 70B for lightning-fast business Q&A.
-                    </p>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-white border border-slate-200/80">
-                    <span className="text-xl mb-1 block">🎙️</span>
-                    <div className="font-bold text-xs text-slate-800">Continuous Bangla Voice</div>
-                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                      Web Speech recognition streams continuous transcripts with Bengali numeral translation (০-৯).
-                    </p>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-white border border-slate-200/80">
-                    <span className="text-xl mb-1 block">🛡️</span>
-                    <div className="font-bold text-xs text-slate-800">Zod Schema Guardrails</div>
-                    <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                      Every payload and AI response is strictly validated against Zod schemas before state mutation.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <DashboardView
-                state={state}
-                onNavigateTab={handleTabChange}
+          {/* AI Command Bar (hidden on full-page Smart Assistant Chatbot tab) */}
+          {currentTab !== 'ai-assistant' && (
+            <section>
+              <CommandBar
+                onCommandSubmit={handleCommandSubmit}
+                onTriggerReceiptScan={handleTriggerReceiptScan}
+                onUploadReceiptImage={handleUploadReceiptImage}
+                isProcessing={isProcessingCommand}
               />
+            </section>
+          )}
+
+          {dataLoading ? (
+            <div className="glass-panel rounded-3xl p-12 flex flex-col items-center justify-center text-center space-y-3">
+              <div className="w-7 h-7 border-3 border-brand-200 border-t-brand-600 rounded-full animate-spin" />
+              <p className="text-xs font-medium text-slate-500">Syncing shop ledger from Supabase...</p>
             </div>
-          )}
+          ) : (
+            <>
+              {currentTab === 'dashboard' && (
+                <DashboardView
+                  state={state}
+                  onNavigateTab={handleTabChange}
+                />
+              )}
 
-          {currentTab === 'inventory' && (
-            <InventoryView
-              state={state}
-              onUpdateStock={handleUpdateStock}
-            />
-          )}
+              {currentTab === 'ai-assistant' && (
+                <SmartAssistantChat
+                  user={user}
+                  state={state}
+                  onExecuteAction={async (txData) => {
+                    const res = await confirmTransaction(txData, state, user?.id);
+                    setState({ ...res.state });
+                    setSyncStatus('synced');
+                    showToast(res.message, 'success');
+                  }}
+                />
+              )}
 
-          {currentTab === 'baki' && (
-            <BakiView
-              state={state}
-              onMarkPaid={handleMarkPaid}
-              onAddNewBaki={handleAddNewBaki}
-              onSendSms={handleSendSms}
-            />
-          )}
+              {currentTab === 'inventory' && (
+                <InventoryView
+                  state={state}
+                  onUpdateStock={handleUpdateStock}
+                  onAddItem={handleAddInventoryItem}
+                />
+              )}
 
-          {currentTab === 'transactions' && (
-            <TransactionsView
-              state={state}
-            />
-          )}
+              {currentTab === 'baki' && (
+                <BakiView
+                  state={state}
+                  onMarkPaid={handleMarkPaid}
+                  onAddNewBaki={handleAddNewBaki}
+                  onSendSms={handleSendSms}
+                />
+              )}
 
-          {currentTab === 'docs' && (
-            <DocsView state={state} onNavigateTab={handleTabChange} />
+              {currentTab === 'transactions' && (
+                <TransactionsView
+                  state={state}
+                />
+              )}
+
+              {currentTab === 'revenue' && (
+                <RevenueView
+                  state={state}
+                />
+              )}
+            </>
           )}
         </main>
       </div>

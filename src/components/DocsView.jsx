@@ -121,7 +121,7 @@ const DEFAULT_DOCS_CONFIG = {
   hiddenSections: []
 };
 
-export default function DocsView({ state: liveState, onNavigateTab }) {
+export default function DocsView({ state: liveState, user, onNavigateTab }) {
   // Config state persisted in localStorage
   const [config, setConfig] = useState(() => {
     try {
@@ -1189,10 +1189,21 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                   Auto-synced with Dokan Helper's active ledger. Updates automatically as transactions occur.
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                Live State Active
-              </span>
+              {user && liveState ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                  Supabase Cloud Live
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab && onNavigateTab('dashboard')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1 rounded-full transition"
+                >
+                  <Lock className="w-3 h-3 text-amber-600" />
+                  <span>Sign in to view live shop metrics</span>
+                </button>
+              )}
             </div>
 
             {/* KPI Cards Grid */}
@@ -1382,10 +1393,10 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                 {/* Feedback loop back down to HITL & Storage */}
                 <path d="M 690 130 L 690 185 L 350 185" fill="none" stroke="#94A3B8" strokeWidth="2" markerEnd="url(#arrow)" />
 
-                {/* Box 5: HITL Safety & Persistence */}
-                <rect x="180" y="150" width="160" height="70" rx="16" fill="#FFFBEB" stroke="#F59E0B" strokeWidth="2" />
-                <text x="260" y="178" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#92400E">Zod Schema + HITL</text>
-                <text x="260" y="196" textAnchor="middle" fontSize="10" fill="#B45309">Approval & Local Storage</text>
+                {/* Box 5: HITL Safety & Supabase Persistence */}
+                <rect x="170" y="150" width="185" height="70" rx="16" fill="#FFFBEB" stroke="#F59E0B" strokeWidth="2" />
+                <text x="262" y="178" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#92400E">Zod + HITL + Supabase</text>
+                <text x="262" y="196" textAnchor="middle" fontSize="10" fill="#B45309">PostgreSQL + Auth + RLS</text>
               </svg>
             </div>
           </section>
@@ -1511,10 +1522,10 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                   <span>Storage & State</span>
                 </div>
                 <ul className="text-xs text-slate-500 space-y-1">
-                  <li>• Browser LocalStorage (\`dokan_store_state\`)</li>
+                  <li>• Supabase PostgreSQL + Auth + RLS (Live)</li>
+                  <li>• Browser LocalStorage Offline Read-Cache</li>
                   <li>• In-memory State-Hash Cache</li>
                   <li>• UTF-8 BOM CSV Export Engine</li>
-                  <li>• Phase 2: Supabase PostgreSQL</li>
                 </ul>
               </div>
 
@@ -1698,11 +1709,10 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
               <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2">
                 <h4 className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Database className="w-4 h-4 text-brand-600" />
-                  <span>Local-First Persistence Model</span>
+                  <span>Supabase PostgreSQL + RLS & Offline Cache</span>
                 </h4>
                 <p className="text-slate-500 leading-relaxed">
-                  Store records are stored directly in browser <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-800">localStorage</code>. 
-                  Even without an internet connection or backend database, merchants can record transactions, adjust inventory, and review ledgers.
+                  Production shop ledgers persist in <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-800">public.shops</code>, <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-800">public.inventory</code>, <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-800">public.customers</code>, and <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-800">public.transactions</code>, strictly scoped to each authenticated merchant via Supabase Auth and Row-Level Security. A lightweight <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-800">localStorage</code> read-cache preserves availability during network drops.
                 </p>
               </div>
 

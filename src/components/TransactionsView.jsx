@@ -146,7 +146,14 @@ export default function TransactionsView({ state }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredList.map(tx => (
+              {filteredList.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
+                    No transactions yet — tap the mic or type a sale to get started
+                  </td>
+                </tr>
+              ) : (
+                filteredList.map(tx => (
                 <tr key={tx.id} className="hover:bg-slate-50/70 transition">
                   <td className="py-3 px-3 text-slate-400 text-[11px] whitespace-nowrap">
                     {tx.timestamp}
@@ -184,7 +191,8 @@ export default function TransactionsView({ state }) {
                     </span>
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>
