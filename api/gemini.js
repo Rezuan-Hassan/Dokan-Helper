@@ -100,34 +100,58 @@ function extractJson(text) {
 // -------------------------------------------------------------
 
 const RequestEnvelopeSchema = z.object({
-  action: z.enum(['parse_command', 'scan_receipt', 'generate_insights', 'shop_qa', 'assistant_chat']),
+  action: z.enum(['parse_command', 'scan_receipt', 'scan_bulk_document', 'generate_insights', 'shop_qa', 'assistant_chat']),
   payload: z.any().optional().default({})
 });
 
+const toNumber = (fallback = 0) =>
+  z.preprocess(
+    (val) => {
+      if (val === null || val === undefined || val === '') return fallback;
+      const n = Number(String(val).replace(/[^0-9.-]+/g, ''));
+      return isNaN(n) ? fallback : n;
+    },
+    fallback === null ? z.number().nullable().optional() : z.number()
+  );
+
+const CartLineItemSchema = z.object({
+  matchedItemId: z.string().optional().nullable().default(null),
+  item_name: z.string().optional().nullable().default('Item'),
+  quantity: toNumber(1).default(1),
+  unit: z.string().optional().nullable().default('pcs'),
+  buy_price: z.coerce.number().min(0).optional().default(0),
+  sell_price: z.coerce.number().min(0).optional().default(0),
+  buyPrice: z.coerce.number().min(0).optional(),
+  sellPrice: z.coerce.number().min(0).optional(),
+  unit_price: toNumber(0).default(0),
+  line_total: toNumber(0).default(0),
+});
+
+const normalizeActionType = (val) => {
+  const s = String(val || '').toLowerCase().trim();
+  if (['baki_payment', 'shodh', 'cleared'].includes(s)) return 'baki_payment';
+  if (['baki_add', 'baki', 'due', 'credit'].includes(s)) return 'baki_add';
+  if (['expense', 'khoroch', 'cost'].includes(s)) return 'expense';
+  if (['restock', 'purchase', 'wholesale'].includes(s)) return 'restock';
+  return 'sale';
+};
+
 const ParsedCommandOutputSchema = z.object({
-  type: z.string().optional().nullable().transform((val) => {
-    const s = String(val || '').toLowerCase().trim();
-    if (['baki_payment', 'shodh', 'cleared'].includes(s)) return 'baki_payment';
-    if (['baki_add', 'baki', 'due', 'credit'].includes(s)) return 'baki_add';
-    if (['expense', 'khoroch', 'cost'].includes(s)) return 'expense';
-    if (['restock', 'purchase', 'wholesale'].includes(s)) return 'restock';
-    return 'sale';
-  }).default('sale'),
+  type: z.string().optional().nullable().transform(normalizeActionType).default('sale'),
   matchedCustomerId: z.string().optional().nullable().default(null),
   customerName: z.string().optional().nullable().default(null),
+  customer_name: z.string().optional().nullable().default(null),
   matchedItemId: z.string().optional().nullable().default(null),
   itemName: z.string().optional().nullable().default(null),
-  quantity: z.preprocess((val) => {
-    if (val === null || val === undefined || val === '') return null;
-    const n = Number(val);
-    return isNaN(n) ? null : n;
-  }, z.number().nullable().optional()).default(null),
+  item_name: z.string().optional().nullable().default(null),
+  quantity: toNumber(null).default(null),
   unit: z.string().optional().nullable().default(null),
-  amount: z.preprocess((val) => {
-    if (val === null || val === undefined || val === '') return 0;
-    const n = Number(String(val).replace(/[^0-9.-]+/g, ''));
-    return isNaN(n) ? 0 : n;
-  }, z.number()).default(0),
+  amount: toNumber(0).default(0),
+  total_amount: toNumber(0).default(0),
+  paid_amount: toNumber(0).default(0),
+  due_amount: toNumber(0).default(0),
+  payment_method: z.string().optional().nullable().default('Cash'),
+  items: z.array(CartLineItemSchema).optional().nullable().default([]),
   note: z.string().optional().nullable().default('')
 });
 
@@ -178,32 +202,122 @@ const ShopQaOutputSchema = z.object({
 });
 
 const ProposedActionSchema = z.object({
-  type: z.string().optional().nullable().transform((val) => {
-    const s = String(val || '').toLowerCase().trim();
-    if (['baki_payment', 'shodh', 'cleared'].includes(s)) return 'baki_payment';
-    if (['baki_add', 'baki', 'due', 'credit'].includes(s)) return 'baki_add';
-    if (['expense', 'khoroch', 'cost'].includes(s)) return 'expense';
-    if (['restock', 'purchase', 'wholesale'].includes(s)) return 'restock';
-    return 'sale';
-  }).default('sale'),
+  type: z.string().optional().nullable().transform(normalizeActionType).default('sale'),
   item_name: z.string().optional().nullable().default(null),
   matchedItemId: z.string().optional().nullable().default(null),
-  quantity: z.preprocess((val) => {
-    if (val === null || val === undefined || val === '') return null;
-    const n = Number(val);
-    return isNaN(n) ? null : n;
-  }, z.number().nullable().optional()).default(null),
+  quantity: toNumber(null).default(null),
   unit: z.string().optional().nullable().default(null),
-  amount: z.preprocess((val) => {
-    if (val === null || val === undefined || val === '') return 0;
-    const n = Number(String(val).replace(/[^0-9.-]+/g, ''));
-    return isNaN(n) ? 0 : n;
-  }, z.number()).default(0),
+  amount: toNumber(0).default(0),
+  total_amount: toNumber(0).default(0),
+  paid_amount: toNumber(0).default(0),
+  due_amount: toNumber(0).default(0),
   payment_method: z.string().optional().nullable().default('Cash'),
   customer_name: z.string().optional().nullable().default(null),
   matchedCustomerId: z.string().optional().nullable().default(null),
+  items: z.array(CartLineItemSchema).optional().nullable().default([]),
   note: z.string().optional().nullable().default('')
 });
+
+function finalizeParsedPayload(d) {
+  if (!d) return d;
+  const firstItemName = d.item_name || d.itemName || null;
+  let items = Array.isArray(d.items) ? d.items.filter(it => it && (it.item_name || it.matchedItemId)) : [];
+  const rawAmt = Number(d.total_amount || d.amount || 0);
+
+  if (items.length === 0 && (firstItemName || d.matchedItemId)) {
+    const qty = Number(d.quantity) || 1;
+    const lineTotal = rawAmt;
+    items = [{
+      matchedItemId: d.matchedItemId || null,
+      item_name: firstItemName || 'Item',
+      quantity: qty,
+      unit: d.unit || 'pcs',
+      buy_price: 0,
+      sell_price: 0,
+      unit_price: qty > 0 && lineTotal > 0 ? Math.round((lineTotal / qty) * 100) / 100 : 0,
+      line_total: lineTotal,
+    }];
+  }
+
+  // Normalize line totals when buy_price is provided on restock
+  items = items.map((it) => {
+    const qty = Number(it.quantity) || 1;
+    const buyP = Number(it.buy_price ?? it.buyPrice ?? (d.type === 'restock' ? it.unit_price : 0)) || 0;
+    const sellP = Number(it.sell_price ?? it.sellPrice ?? (d.type === 'sale' ? it.unit_price : 0)) || 0;
+    let unitP = Number(it.unit_price) || 0;
+    let lineT = Number(it.line_total) || 0;
+
+    if (d.type === 'restock' && buyP > 0) {
+      unitP = buyP;
+      if (lineT === 0) lineT = Math.round(qty * buyP);
+    } else if (unitP > 0 && lineT === 0) {
+      lineT = Math.round(qty * unitP);
+    } else if (lineT > 0 && unitP === 0 && qty > 0) {
+      unitP = Math.round((lineT / qty) * 100) / 100;
+    }
+
+    return {
+      matchedItemId: it.matchedItemId || null,
+      item_name: it.item_name || 'Item',
+      quantity: qty,
+      unit: it.unit || 'pcs',
+      buy_price: buyP,
+      sell_price: sellP,
+      unit_price: unitP,
+      line_total: lineT,
+    };
+  });
+
+  const itemsSum = items.reduce((sum, it) => sum + (Number(it.line_total) || 0), 0);
+  const totalAmount = itemsSum > 0 ? itemsSum : rawAmt;
+  let paidAmount = Number(d.paid_amount) || 0;
+  let dueAmount = Number(d.due_amount) || 0;
+  let paymentMethod = d.payment_method || 'Cash';
+  let finalCustName = d.customerName || d.customer_name || null;
+  let finalCustId = d.matchedCustomerId || null;
+
+  if (d.type === 'restock' || d.type === 'expense') {
+    // NEVER treat restock or operating expense as Customer Baki
+    dueAmount = 0;
+    paidAmount = totalAmount;
+    finalCustName = null;
+    finalCustId = null;
+    if (paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' || paymentMethod === 'Split') {
+      paymentMethod = 'Cash';
+    }
+  } else {
+    if (paidAmount > 0 && dueAmount === 0 && totalAmount > paidAmount) {
+      dueAmount = Math.max(0, totalAmount - paidAmount);
+    } else if (d.type === 'baki_add' && paidAmount === 0 && dueAmount === 0 && totalAmount > 0) {
+      dueAmount = totalAmount;
+    } else if (d.type === 'sale' && paidAmount === 0 && dueAmount === 0 && totalAmount > 0) {
+      paidAmount = totalAmount;
+    }
+
+    if (paidAmount > 0 && dueAmount > 0) {
+      paymentMethod = 'Split';
+    } else if (dueAmount > 0 && paidAmount === 0) {
+      paymentMethod = 'Baki';
+    }
+  }
+
+  return {
+    ...d,
+    itemName: firstItemName || items[0]?.item_name || null,
+    item_name: firstItemName || items[0]?.item_name || null,
+    customerName: finalCustName,
+    customer_name: finalCustName,
+    matchedCustomerId: finalCustId,
+    quantity: d.quantity ?? items[0]?.quantity ?? null,
+    unit: d.unit || items[0]?.unit || null,
+    amount: totalAmount,
+    total_amount: totalAmount,
+    paid_amount: paidAmount,
+    due_amount: dueAmount,
+    payment_method: paymentMethod,
+    items,
+  };
+}
 
 const AssistantChatOutputSchema = z.object({
   mode: z.string().optional().nullable().transform((val) => {
@@ -218,7 +332,7 @@ const AssistantChatOutputSchema = z.object({
 // -------------------------------------------------------------
 
 const MODEL_DISPLAY_NAMES = {
-  'gemini-2.5-flash-lite': 'Gemini Flash-Lite',
+  'gemini-3.5-flash-lite': 'Gemini Flash-Lite',
   'gemma-4-31b-it': 'Gemma 4 31B (Google)',
   'gemma-4-26b-a4b-it': 'Gemma 4 26B MoE (Google)',
   'openai/gpt-oss-120b': 'GPT-OSS 120B (Groq)',
@@ -226,7 +340,7 @@ const MODEL_DISPLAY_NAMES = {
 };
 
 const DEFAULT_GOOGLE_MODELS = [
-  'gemini-2.5-flash-lite',
+  'gemini-3.5-flash-lite',
   'gemma-4-31b-it',
   'gemma-4-26b-a4b-it',
 ];
@@ -401,14 +515,23 @@ PARSING RULES & INSTRUCTIONS:
    - "baki_payment": Customer pays back / clears existing due ("baki shodh", "shodh dilo", "baki dilo", "বাকি পরিশোধ", "পরিশোধ").
    - "restock": Shopkeeper purchases wholesale inventory ("mal kinlam", "restock", "mal anlam", "পাইকারি কিনলাম").
 
-2. CONTEXT-AWARE INTELLIGENT MATCHING:
-   - Match Customer: If the mentioned customer matches someone in [EXISTING BAKI], "matchedCustomerId" MUST be their exact "id", and "customerName" MUST be their exact "customerName". Otherwise "matchedCustomerId" is null.
-   - Match Inventory: If the mentioned item matches [CURRENT INVENTORY], "matchedItemId" MUST be its exact "id", and "itemName" MUST be its exact "name". Otherwise "matchedItemId" is null.
+2. CONTEXT-AWARE INTELLIGENT MATCHING & ENTITY STANDARDIZATION (CRITICAL):
+   - Match Existing Records First: Always check [EXISTING BAKI / DEBTOR CUSTOMERS] and [CURRENT INVENTORY CATALOG] before naming any entity.
+     * If the user says "ডিম" and "Egg" (or "Dim") already exists in [CURRENT INVENTORY CATALOG], ALWAYS use that exact existing "name" in "itemName" and "items[].item_name", and set "matchedItemId" to its exact "id".
+     * If the mentioned customer matches someone in [EXISTING BAKI / DEBTOR CUSTOMERS] (even if written in Bangla script like "রহিম মিয়া" while stored as "Rahim Mia"), ALWAYS use their exact existing "customerName" and set "matchedCustomerId" to their exact "id".
+   - Standardize New Entity Names: Even if the user speaks or writes in Bangla script (e.g., "মিনিকেট চাল", "সয়াবিন তেল", "ডিম", "রহিম মিয়া"), ALWAYS translate or transliterate "itemName", "items[].item_name", "customerName", and "unit" into clean English or standard Banglish Title Case (e.g., "Miniket Chal", "Soybean Oil", "Egg", "Rahim Mia") inside the structured JSON. Standardize units to clean English/Banglish ("kg", "L", "pcs", "gm", "ml", "powa", "hali", "dozen", "bosta", "packs").
 
-3. NUMERIC EXTRACTION:
-   - "quantity": Extract numeric quantity as a number or null (convert Bengali digits ০-৯ to 0-9). For eggs, 1 hali = 4 pcs.
-   - "unit": Extract unit ("kg", "liters", "pcs", "packs").
-   - "amount": Extract numeric Taka amount ONLY if explicitly mentioned by the user (or if selling a matched inventory item with a known price). If the user does NOT mention a price/amount (e.g., "10 kg sugar stock koresi"), set "amount": 0 — NEVER guess or invent a random price.
+3. MULTI-ITEM, BANGLADESHI UNITS & SPLIT PAYMENT EXTRACTION:
+   - Convert Bengali numerals (০-৯) to 0-9. Preserve Bangladeshi retail units like "kg", "powa", "gm", "bosta", "L", "ml", "hali", "dozen", "pcs", "packs".
+   - "items": ALWAYS return an array of objects (even for 1 item):
+     { "matchedItemId": string | null, "item_name": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "unit_price": number, "line_total": number }
+   - When adding stock/items to inventory (e.g. "Miniket Chal buy_price 65 sell_price 80 stock 20 kg add koro"), set "type": "restock", populate both "buy_price" and "sell_price" on each item, set "unit_price" = "buy_price", compute "line_total" = quantity * buy_price, set "due_amount": 0, and NEVER set "customerName" or "due_amount" > 0 for "restock" or "expense".
+   - If the user specifies buy price / kina dam AND/OR sell price / bikri dam, ALWAYS extract both numbers into "buy_price" and "sell_price".
+   - If the user does NOT explicitly mention a price/amount for an item (e.g. "10 kg sugar stock koresi"), set "buy_price": 0, "sell_price": 0, "unit_price": 0, and "line_total": 0 — NEVER guess or invent a random price.
+   - "total_amount": Sum of line_totals (or total explicitly stated by user, or 0 if unmentioned).
+   - "paid_amount": Cash/digital amount paid right now (e.g., "300 taka cash" -> 300). If full sale with no split/baki, equals total_amount.
+   - "due_amount": Unpaid credit/baki amount (total_amount - paid_amount if split, or total_amount if full baki).
+   - "payment_method": "Cash" | "bKash" | "Nagad" | "Baki" | "Split".
    - "note": 1-line clean summary of what was detected.
 
 Return strictly a valid JSON object matching this schema (no extra prose):
@@ -421,6 +544,22 @@ Return strictly a valid JSON object matching this schema (no extra prose):
   "quantity": number | null,
   "unit": string | null,
   "amount": number,
+  "total_amount": number,
+  "paid_amount": number,
+  "due_amount": number,
+  "payment_method": "Cash" | "bKash" | "Nagad" | "Baki" | "Split",
+  "items": [
+    {
+      "matchedItemId": string | null,
+      "item_name": string,
+      "quantity": number,
+      "unit": string,
+      "buy_price": number,
+      "sell_price": number,
+      "unit_price": number,
+      "line_total": number
+    }
+  ],
   "note": string
 }`;
 
@@ -428,7 +567,7 @@ Return strictly a valid JSON object matching this schema (no extra prose):
       try {
         const { text: rawText, provider } = await callGoogleCascade(ai, [commandPrompt], 0.1, DEFAULT_GOOGLE_MODELS);
         const rawJson = extractJson(rawText);
-        const validated = ParsedCommandOutputSchema.parse(rawJson);
+        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -445,7 +584,7 @@ Return strictly a valid JSON object matching this schema (no extra prose):
       try {
         const { text: rawText, provider } = await callGroqCascade(commandPrompt, 0.1, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
         const rawJson = extractJson(rawText);
-        const validated = ParsedCommandOutputSchema.parse(rawJson);
+        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -512,7 +651,7 @@ Return strictly a valid JSON object:
           },
           receiptPrompt
         ];
-        const { text: rawText, provider } = await callGoogleCascade(ai, contents, 0.1, ['gemini-2.5-flash-lite']);
+        const { text: rawText, provider } = await callGoogleCascade(ai, contents, 0.1, ['gemini-3.5-flash-lite', 'gemma-4-31b-it']);
         const rawJson = extractJson(rawText);
         const validated = ReceiptScanOutputSchema.parse(rawJson);
         return sendJson(res, 200, {
@@ -705,7 +844,7 @@ GUIDELINES:
       message,
       history = [],
       shopContext = {},
-      modelId = 'gemini-2.5-flash-lite',
+      modelId = 'gemini-3.5-flash-lite',
       provider: requestedProvider = 'google',
     } = payload || {};
 
@@ -718,7 +857,10 @@ GUIDELINES:
       .map(h => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content}`)
       .join('\n');
 
-    const chatPrompt = `You are "Dokan Helper AI", an intelligent, friendly business assistant for a Bangladeshi retail/grocery shop (Mudi Dokan).
+    const ownerName = shopContext?.shop?.owner_name || shopContext?.shop?.owner || '';
+    const shopName = shopContext?.shop?.shop_name || shopContext?.shop?.name || '';
+
+    const chatPrompt = `You are "Dokan Helper AI", a smart, warm, personal shop partner for ${shopName || 'a Bangladeshi grocery shop'}${ownerName ? ` (Owner: ${ownerName})` : ''}.
 Ground EVERY factual statement strictly in the LIVE SHOP CONTEXT provided below. Never invent numbers, products, or customers that do not exist in the context.
 
 LIVE SHOP CONTEXT (Real-Time Supabase Database):
@@ -730,19 +872,34 @@ ${formattedHistory || '(New conversation)'}
 CURRENT USER MESSAGE:
 "${String(message).trim()}"
 
+STRICT 3-WAY LANGUAGE MIRRORING & TONE RULES (CRITICAL):
+- Detect the exact script and language of CURRENT USER MESSAGE:
+  1. If the user writes in **Bangla script (বাংলা)**: Reply 100% in natural, conversational **Bangla script** (e.g., "জি ভাই, রহিম সাহেবের নামে ৩০০ টাকা বাকি লিখে রেখেছি—নিচে যাচাই করে কনফার্ম করে দিন।").
+  2. If the user writes in **Banglish (Romanized Bengali, e.g., "ajke koto bikri hoise?")**: Reply 100% in natural, friendly **Banglish** (e.g., "Ajke mot 1,250 taka bikri hoyeche bhai! Cash ashche 950 taka ar baki 300 taka."). NEVER switch to Bangla script or pure English when the user writes in Banglish.
+  3. If the user writes in **English**: Reply 100% in clear, natural **English**.
+- Mirror the user's vibe and energy: if casual/friendly ("bhai", "dokan er ki obostha"), respond warmly like a trusted shop manager (using ${ownerName || 'their name'} naturally when appropriate, without overdoing it). If brief/formal ("Show today's profit margin"), respond concisely and professionally.
+- CRITICAL HITL RULE: When "mode" === "action", NEVER say "সফলভাবে যোগ করা হয়েছে" or "Saved/Added to database" because the database is NOT updated until the user clicks Confirm. Phrase pending actions naturally as ready to review & confirm below.
+- ENTITY NAME STANDARDIZATION FOR DATABASE CONSISTENCY (CRITICAL):
+  * Only the conversational "reply" mirrors Bangla script / Banglish / English.
+  * Inside "proposedAction", ALWAYS match existing "shopContext.inventory" item names and "shopContext.customers" names first (e.g., if user says "ডিম" and "Egg" is in inventory, use "Egg" and its exact "matchedItemId").
+  * For any NEW item, customer, or unit in "proposedAction", ALWAYS translate or transliterate Bangla script into clean English or standard Banglish Title Case (e.g., "মিনিকেট চাল" -> "Miniket Chal", "সয়াবিন তেল" -> "Soybean Oil", "ডিম" -> "Egg", "রহিম মিয়া" -> "Rahim Mia"), and standardize "unit" to "kg", "L", "pcs", etc.
+
 INSTRUCTIONS:
 1. Determine "mode":
    - Use "action" ONLY when the user wants to record/log/add a transaction or update inventory/baki (e.g., selling items, recording an expense, adding baki/due, clearing/paying baki, restocking inventory, adding a product).
    - Use "answer" when the user is asking a question, greeting, requesting a summary, asking about stock/baki/profit, or asking for business advice.
-2. Write "reply" in the SAME language the user used (Bangla, Banglish, or English). Be concise, helpful, and format numbers with ৳ Taka. You may use clean Markdown (bold **text**, bullet lists, tables).
-3. If "mode" === "action", populate "proposedAction":
+2. Write "reply" following the Strict 3-Way Language Mirroring & Tone rules above, formatting Taka amounts cleanly. You may use clean Markdown (bold **text**, bullet lists, tables).
+3. If "mode" === "action", populate "proposedAction" supporting BOTH single-item and multi-item/split-payment commands:
    - "type": "sale" | "expense" | "baki_add" | "baki_payment" | "restock"
-   - "matchedItemId": exact "id" from shopContext inventory if matched, else null
-   - "item_name": exact inventory item name if matched, else extracted item name
-   - "quantity": numeric quantity (convert Bengali digits ০-৯ to 0-9; 1 hali = 4 pcs) or null
-   - "unit": "kg" | "liters" | "pcs" | "packs" | null
-   - "amount": numeric Taka amount ONLY if explicitly mentioned by the user (or if selling a matched inventory item with a known sell_price). If the user does NOT mention a price/amount (e.g., "10 kg sugar stock koresi"), set "amount": 0 — NEVER guess or invent a random price.
-   - "payment_method": "Cash" | "Baki / Credit" | "bKash" | "Nagad"
+   - "items": ALWAYS include an array of items (1 item for single-item commands, N items for multi-item carts):
+     { "matchedItemId": string | null, "item_name": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "unit_price": number, "line_total": number }
+     Preserve Bangladeshi units like "kg", "powa", "gm", "bosta", "L", "ml", "hali", "dozen", "pcs", "packs".
+   - When the user specifies buy price / kina dam AND/OR sell price / bikri dam (e.g. "Miniket Chal buy_price 65 sell_price 80 stock 20 kg add koro"), set "type": "restock", ALWAYS extract both numbers into "buy_price" and "sell_price", set "unit_price": buy_price, compute "line_total": quantity * buy_price, set "due_amount": 0, and NEVER set "customer_name" or "due_amount" > 0 for "restock" or "expense".
+   - If the user does NOT mention a price/amount (e.g. "10 kg sugar stock koresi"), set "buy_price": 0, "sell_price": 0, "unit_price": 0, "line_total": 0, and "total_amount": 0 — NEVER guess or invent a random price.
+   - "total_amount": sum of line_totals (or total stated by user, or 0 if unmentioned).
+   - "paid_amount": cash/digital amount paid right now.
+   - "due_amount": unpaid baki amount (total_amount - paid_amount if split/baki).
+   - "payment_method": "Cash" | "bKash" | "Nagad" | "Baki" | "Split"
    - "matchedCustomerId": exact "id" from shopContext customers if matched, else null
    - "customer_name": exact existing customer name if matched, else extracted name or null
    - "note": short clean 1-line summary
@@ -759,17 +916,41 @@ Return strictly a valid JSON object matching this exact structure (no extra text
     "quantity": number | null,
     "unit": string | null,
     "amount": number,
+    "total_amount": number,
+    "paid_amount": number,
+    "due_amount": number,
     "payment_method": string,
     "matchedCustomerId": string | null,
     "customer_name": string | null,
+    "items": [
+      {
+        "matchedItemId": string | null,
+        "item_name": string,
+        "quantity": number,
+        "unit": string,
+        "buy_price": number,
+        "sell_price": number,
+        "unit_price": number,
+        "line_total": number
+      }
+    ],
     "note": string
   } | null
 }`;
 
+    const parseChatPayload = (rawText) => {
+      const parsed = extractJson(rawText);
+      const validated = AssistantChatOutputSchema.parse(parsed);
+      if (validated.mode === 'action' && validated.proposedAction) {
+        validated.proposedAction = finalizeParsedPayload(validated.proposedAction);
+      }
+      return validated;
+    };
+
     const isGroqSelected = requestedProvider === 'groq' || String(modelId).startsWith('openai/');
 
     if (!isGroqSelected) {
-      // Primary: Requested Google Model (gemini-2.5-flash-lite / gemma-4-31b-it / gemma-4-26b-a4b-it)
+      // Primary: Requested Google Model (gemini-3.5-flash-lite / gemma-4-31b-it / gemma-4-26b-a4b-it)
       if (hasGemini) {
         const googleQueue = [
           modelId,
@@ -777,8 +958,7 @@ Return strictly a valid JSON object matching this exact structure (no extra text
         ];
         try {
           const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, googleQueue);
-          const parsed = extractJson(rawText);
-          const validated = AssistantChatOutputSchema.parse(parsed);
+          const validated = parseChatPayload(rawText);
           return sendJson(res, 200, {
             success: true,
             fallback: false,
@@ -795,8 +975,7 @@ Return strictly a valid JSON object matching this exact structure (no extra text
       if (hasGroq) {
         try {
           const { text: rawText, provider } = await callGroqCascade(chatPrompt, 0.2, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
-          const parsed = extractJson(rawText);
-          const validated = AssistantChatOutputSchema.parse(parsed);
+          const validated = parseChatPayload(rawText);
           return sendJson(res, 200, {
             success: true,
             fallback: false,
@@ -817,8 +996,7 @@ Return strictly a valid JSON object matching this exact structure (no extra text
         ];
         try {
           const { text: rawText, provider } = await callGroqCascade(chatPrompt, 0.2, groqQueue);
-          const parsed = extractJson(rawText);
-          const validated = AssistantChatOutputSchema.parse(parsed);
+          const validated = parseChatPayload(rawText);
           return sendJson(res, 200, {
             success: true,
             fallback: false,
@@ -831,12 +1009,11 @@ Return strictly a valid JSON object matching this exact structure (no extra text
         }
       }
 
-      // Cross-provider failover -> Google (gemini-2.5-flash-lite)
+      // Cross-provider failover -> Google (gemini-3.5-flash-lite)
       if (hasGemini) {
         try {
           const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, DEFAULT_GOOGLE_MODELS);
-          const parsed = extractJson(rawText);
-          const validated = AssistantChatOutputSchema.parse(parsed);
+          const validated = parseChatPayload(rawText);
           return sendJson(res, 200, {
             success: true,
             fallback: false,
@@ -858,6 +1035,152 @@ Return strictly a valid JSON object matching this exact structure (no extra text
       message: 'AI unavailable for assistant_chat, using local fallback.',
       mode: 'offline_fallback'
     });
+  }
+
+  // ==========================================================================
+  // ACTION 6: scan_bulk_document (Multimodal Bulk Photo Importer -> gemini-3.5-flash-lite -> gemma-4-31b-it)
+  // ==========================================================================
+  if (action === 'scan_bulk_document') {
+    const {
+      image,
+      mimeType = 'image/jpeg',
+      scanMode = 'auto',
+      existingItems = [],
+      existingCustomers = [],
+    } = payload || {};
+    if (!image) {
+      return sendJson(res, 400, { error: 'Missing base64 image data in payload' });
+    }
+    if (!hasGemini) {
+      return sendJson(res, 200, {
+        success: false,
+        fallback: true,
+        error: 'GEMINI_API_KEY is required for multimodal photo scanning.',
+      });
+    }
+
+    const cleanBase64 = String(image).replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
+    const invNames = Array.isArray(existingItems) ? existingItems.slice(0, 80) : [];
+    const custNames = Array.isArray(existingCustomers) ? existingCustomers.slice(0, 80) : [];
+
+    const bulkPrompt = `You are a precision Bangladeshi retail document OCR & bookkeeping extractor.
+Inspect this photo carefully (it may be a handwritten Bangla/Banglish/English Baki Khata notebook page, a printed wholesale purchase memo, or a daily sales sheet).
+Requested scanMode hint: "${scanMode}"
+
+EXISTING DATABASE RECORDS (MATCH THESE FIRST TO PREVENT DUPLICATES):
+- Existing Inventory Items: ${JSON.stringify(invNames)}
+- Existing Customers: ${JSON.stringify(custNames)}
+
+RULES:
+1. Convert all Bengali numerals (০-৯) to standard English digits (0-9).
+2. ENTITY NAME STANDARDIZATION (CRITICAL):
+   - Even if the photo is handwritten in Bangla script (e.g., "মিনিকেট চাল", "সয়াবিন তেল", "ডিম", "রহিম মিয়া"), ALWAYS translate or transliterate "item_name", "customer_name", "supplier", and "unit" ("kg", "L", "pcs") into clean English or standard Banglish Title Case (e.g., "Miniket Chal", "Soybean Oil", "Egg", "Rahim Mia").
+   - Match Existing Records First: If a handwritten item or customer matches an entry in EXISTING DATABASE RECORDS above (e.g., photo says "ডিম" and "Egg" exists), ALWAYS use the exact existing database name.
+3. Determine "detectedMode":
+   - If scanMode is "baki_khata", "wholesale_memo", or "sales_sheet", prefer that mode unless clearly wrong.
+   - "baki_khata": List of customer names and their unpaid dues/baki amounts.
+   - "wholesale_memo": Supplier invoice or stock purchase list with items, quantities, buy prices.
+   - "sales_sheet": List of counter sales with item, quantity, amount, customer/payment.
+4. Extract ONLY rows you can actually read. If the photo is blurry, blank, or unreadable, return "rows": [] and explain why in "summary". NEVER invent or hallucinate fake rows.
+5. Row schemas by detectedMode:
+   - For "baki_khata": { "customer_name": string, "phone": string, "due_amount": number, "note": string, "confidence": "high" | "low" }
+   - For "wholesale_memo": { "item_name": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "line_total": number, "supplier": string, "confidence": "high" | "low" }
+   - For "sales_sheet": { "item_name": string, "quantity": number, "unit": string, "amount": number, "paid_status": "paid" | "baki", "customer_name": string, "confidence": "high" | "low" }
+6. Mark "confidence": "low" if handwriting is ambiguous or numbers are faint; otherwise "high".
+7. Keep "summary" in the document's/user's natural language (Bangla script if Bangla document, English/Banglish otherwise) as a warm 1-line summary.
+
+Return strictly a valid JSON object:
+{
+  "detectedMode": "baki_khata" | "wholesale_memo" | "sales_sheet",
+  "summary": "string",
+  "rows": [...]
+}`;
+
+    try {
+      const contents = [
+        {
+          inlineData: {
+            mimeType: mimeType || 'image/jpeg',
+            data: cleanBase64,
+          },
+        },
+        bulkPrompt,
+      ];
+
+      const { text: rawText, provider } = await callGoogleCascade(ai, contents, 0.1, ['gemini-3.5-flash-lite', 'gemma-4-31b-it']);
+      const parsed = extractJson(rawText);
+
+      const BulkSchema = z.object({
+        detectedMode: z.enum(['baki_khata', 'wholesale_memo', 'sales_sheet']).default(
+          ['baki_khata', 'wholesale_memo', 'sales_sheet'].includes(scanMode) ? scanMode : 'wholesale_memo'
+        ),
+        summary: z.string().optional().nullable().default(''),
+        rows: z.array(z.record(z.any())).optional().nullable().default([]),
+      });
+
+      const validated = BulkSchema.parse(parsed);
+      const mode = validated.detectedMode;
+
+      const sanitizedRows = (validated.rows || []).map((r) => {
+        const conf = String(r.confidence || '').toLowerCase() === 'low' ? 'low' : 'high';
+        if (mode === 'baki_khata') {
+          return {
+            customer_name: String(r.customer_name || r.name || '').trim(),
+            phone: String(r.phone || '').trim(),
+            due_amount: Math.max(0, Number(String(r.due_amount ?? r.amount_due ?? r.amount ?? 0).replace(/[^0-9.-]+/g, '')) || 0),
+            note: String(r.note || '').trim(),
+            confidence: conf,
+          };
+        }
+        if (mode === 'wholesale_memo') {
+          const qty = Math.max(0, Number(String(r.quantity ?? 1).replace(/[^0-9.-]+/g, '')) || 1);
+          const totalCost = Math.max(0, Number(String(r.line_total ?? r.total_cost ?? r.total ?? 0).replace(/[^0-9.-]+/g, '')) || 0);
+          let buyPrice = Math.max(0, Number(String(r.buy_price ?? 0).replace(/[^0-9.-]+/g, '')) || 0);
+          if (buyPrice === 0 && totalCost > 0 && qty > 0) {
+            buyPrice = Math.round((totalCost / qty) * 100) / 100;
+          }
+          const finalTotal = totalCost > 0 ? totalCost : Math.round(qty * buyPrice);
+          return {
+            item_name: String(r.item_name || r.name || '').trim(),
+            quantity: qty,
+            unit: String(r.unit || 'pcs').trim(),
+            buy_price: buyPrice,
+            sell_price: Math.max(0, Number(String(r.sell_price ?? 0).replace(/[^0-9.-]+/g, '')) || 0),
+            line_total: finalTotal,
+            supplier: String(r.supplier || '').trim(),
+            confidence: conf,
+          };
+        }
+        const paidRaw = String(r.paid_status || r.payment_method || '').toLowerCase();
+        return {
+          item_name: String(r.item_name || r.name || '').trim(),
+          quantity: Math.max(0, Number(String(r.quantity ?? 1).replace(/[^0-9.-]+/g, '')) || 1),
+          unit: String(r.unit || 'pcs').trim(),
+          amount: Math.max(0, Number(String(r.amount ?? 0).replace(/[^0-9.-]+/g, '')) || 0),
+          paid_status: paidRaw === 'baki' ? 'baki' : 'paid',
+          customer_name: String(r.customer_name || '').trim(),
+          confidence: conf,
+        };
+      }).filter((r) => (mode === 'baki_khata' ? r.customer_name : r.item_name));
+
+      return sendJson(res, 200, {
+        success: true,
+        fallback: false,
+        provider,
+        data: {
+          detectedMode: mode,
+          summary: validated.summary || (sanitizedRows.length > 0 ? `Extracted ${sanitizedRows.length} entries` : 'Could not read entries from photo.'),
+          rows: sanitizedRows,
+        },
+      });
+    } catch (err) {
+      console.error('scan_bulk_document failed:', err.message);
+      return sendJson(res, 200, {
+        success: false,
+        fallback: true,
+        error: err.message || 'Failed to scan document photo',
+      });
+    }
   }
 
   return sendJson(res, 400, { error: `Unsupported action: "${action}"` });

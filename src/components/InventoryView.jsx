@@ -10,11 +10,12 @@ import {
   CheckCircle,
   Filter,
   Layers,
-  Download
+  Download,
+  Camera
 } from 'lucide-react';
 import { formatTaka, exportInventoryCsv } from '../services/dokanApi';
 
-export default function InventoryView({ state, onUpdateStock, onAddItem }) {
+export default function InventoryView({ state, onUpdateStock, onAddItem, onOpenBulkImporter }) {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [adjustModalItem, setAdjustModalItem] = useState(null);
@@ -135,6 +136,17 @@ export default function InventoryView({ state, onUpdateStock, onAddItem }) {
               <Download className="w-3.5 h-3.5 text-slate-500" />
               <span>Export CSV</span>
             </button>
+
+            {onOpenBulkImporter && (
+              <button
+                onClick={() => onOpenBulkImporter('wholesale_memo')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition shadow-xs"
+                title="Scan wholesale memo photo into inventory"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Import Memo</span>
+              </button>
+            )}
 
             {onAddItem && (
               <button

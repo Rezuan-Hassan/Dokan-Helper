@@ -1,0 +1,423 @@
+import React from 'react';
+import { Plus, X, AlertCircle } from 'lucide-react';
+import { formatTaka } from '../services/dokanApi';
+
+export default function CartItemsEditor({
+  type = 'sale',
+  items = [],
+  onItemsChange,
+  totalAmount = 0,
+  paidAmount = 0,
+  onPaidChange,
+  onTotalChange,
+  paymentMethod = 'Cash',
+  onPaymentMethodChange,
+  customerName = '',
+  onCustomerNameChange,
+  supplier = '',
+  onSupplierChange,
+  logPurchaseExpense = true,
+  onLogPurchaseExpenseChange,
+  disabled = false,
+  showItems = true,
+  inventoryList = [],
+}) {
+  const normalizedType = String(type || 'sale').trim().toLowerCase();
+  const isRestock = normalizedType === 'restock';
+  const isExpense = normalizedType === 'expense';
+  const isSaleOrBaki = !isRestock && !isExpense;
+
+  const safeTotal = Math.max(0, Number(totalAmount) || 0);
+  const safePaid = Math.max(0, Math.min(safeTotal, Number(paidAmount) || 0));
+  const dueAmount = isSaleOrBaki ? Math.max(0, safeTotal - safePaid) : 0;
+  const needsCustomer =
+    isSaleOrBaki &&
+    dueAmount > 0 &&
+    (!customerName || customerName.trim() === '' || customerName.toLowerCase() === 'walk-in customer');
+
+  const handleItemField = (idx, field, val) => {
+    const next = items.map((item, i) => {
+      if (i !== idx) return item;
+      const updated = { ...item, [field]: val };
+
+      if (isRestock) {
+        const q = Number(field === 'quantity' ? val : updated.quantity) || 0;
+        const bp = Number(field === 'buy_price' ? val : updated.buy_price) || 0;
+        if (field === 'quantity' || field === 'buy_price') {
+          updated.unit_price = bp;
+          updated.line_total = Math.round(q * bp);
+        }
+      } else {
+        if (field === 'quantity' || field === 'unit_price') {
+          const q = Number(field === 'quantity' ? val : updated.quantity) || 0;
+          const p = Number(field === 'unit_price' ? val : updated.unit_price) || 0;
+          updated.line_total = Math.round(q * p);
+        } else if (field === 'line_total') {
+          const q = Number(updated.quantity) || 1;
+          const lt = Number(val) || 0;
+          if (q > 0) updated.unit_price = Math.round((lt / q) * 100) / 100;
+        }
+      }
+
+      if (field === 'item_name' && inventoryList.length > 0) {
+        const match = inventoryList.find(inv => inv.name.trim().toLowerCase() === String(val).trim().toLowerCase());
+        updated.matchedItemId = match ? match.id : null;
+      }
+      return updated;
+    });
+    onItemsChange(next);
+  };
+
+  const handleAddItem = () => {
+    onItemsChange([
+      ...items,
+      {
+        matchedItemId: null,
+        item_name: '',
+        quantity: 1,
+        unit: 'kg',
+        buy_price: 0,
+        sell_price: 0,
+        unit_price: 0,
+        line_total: 0,
+      }
+    ]);
+  };
+
+  const handleRemoveItem = (idx) => {
+    if (items.length <= 1) return;
+    onItemsChange(items.filter((_, i) => i !== idx));
+  };
+
+  const stockTotalValue = items.reduce(
+    (sum, it) => sum + Math.round((Number(it.quantity) || 0) * (Number(it.buy_price) || 0)),
+    0
+  );
+
+  return (
+    <div className="space-y-3">
+      {/* Multi-Item Editable List */}
+      {showItems && (
+        <div className="space-y-2 rounded-2xl bg-slate-50/80 border border-slate-200/80 p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+              {isRestock ? `Inventory Items (${items.length})` : `Cart Items (${items.length})`}
+            </span>
+            {!disabled && (
+              <button
+                type="button"
+                onClick={handleAddItem}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:text-brand-800 bg-brand-50 hover:bg-brand-100 px-2 py-0.5 rounded-lg border border-brand-200 transition"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Item</span>
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            {items.map((item, idx) => {
+              const rowStockValue = Math.round((Number(item.quantity) || 0) * (Number(item.buy_price) || 0));
+              return isRestock ? (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-end bg-white p-2.5 rounded-xl border border-slate-200/70 text-xs">
+                  <div className="col-span-12 sm:col-span-4">
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Item Name</label>
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      placeholder="Item name"
+                      value={item.item_name || ''}
+                      onChange={(e) => handleItemField(idx, 'item_name', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-medium text-slate-800 disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-4 sm:col-span-2">
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Qty</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      disabled={disabled}
+                      value={item.quantity ?? ''}
+                      onChange={(e) => handleItemField(idx, 'quantity', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-800 disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-4 sm:col-span-1">
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Unit</label>
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      value={item.unit || ''}
+                      onChange={(e) => handleItemField(idx, 'unit', e.target.value)}
+                      className="w-full px-1.5 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-600 disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-4 sm:col-span-2">
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Buy Price (৳)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      disabled={disabled}
+                      value={item.buy_price ?? 0}
+                      onChange={(e) => handleItemField(idx, 'buy_price', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-800 font-semibold disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-6 sm:col-span-2">
+                    <label className="text-[9px] font-bold text-emerald-700 uppercase block mb-0.5">Sell Price (৳)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      disabled={disabled}
+                      value={item.sell_price ?? 0}
+                      onChange={(e) => handleItemField(idx, 'sell_price', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50/40 text-emerald-800 font-bold disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-6 sm:col-span-1 flex items-center justify-end gap-1 pb-1">
+                    <span className="text-[10px] font-bold text-slate-500" title="Stock Value (Qty × Buy Price)">
+                      {formatTaka(rowStockValue)}
+                    </span>
+                    {!disabled && items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(idx)}
+                        title="Remove item"
+                        className="p-1 text-slate-400 hover:text-coral-600 rounded-md hover:bg-coral-50"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-white p-2 rounded-xl border border-slate-200/70 text-xs">
+                  <div className="col-span-12 sm:col-span-4">
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      placeholder="Item name"
+                      value={item.item_name || ''}
+                      onChange={(e) => handleItemField(idx, 'item_name', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-medium text-slate-800 disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      disabled={disabled}
+                      placeholder="Qty"
+                      value={item.quantity ?? ''}
+                      onChange={(e) => handleItemField(idx, 'quantity', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-800 disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-2">
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      placeholder="Unit"
+                      value={item.unit || ''}
+                      onChange={(e) => handleItemField(idx, 'unit', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-600 disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      disabled={disabled}
+                      placeholder="Rate"
+                      title="Unit price"
+                      value={item.unit_price ?? 0}
+                      onChange={(e) => handleItemField(idx, 'unit_price', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-700 disabled:opacity-70"
+                    />
+                  </div>
+                  <div className="col-span-3 sm:col-span-2 flex items-center gap-1">
+                    <input
+                      type="number"
+                      min="0"
+                      disabled={disabled}
+                      placeholder="Total"
+                      title="Line total"
+                      value={item.line_total ?? 0}
+                      onChange={(e) => handleItemField(idx, 'line_total', e.target.value)}
+                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-bold text-slate-900 disabled:opacity-70"
+                    />
+                    {!disabled && items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(idx)}
+                        title="Remove item"
+                        className="p-1 text-slate-400 hover:text-coral-600 rounded-md hover:bg-coral-50"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* CONDITIONAL FOOTER BY TRANSACTION TYPE */}
+      {isRestock && (
+        <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="bg-white p-2 rounded-xl border border-slate-200/70">
+              <div className="text-[10px] font-bold text-slate-400 uppercase">Total Stock Value</div>
+              <div className="text-sm font-extrabold text-slate-900 mt-0.5">{formatTaka(stockTotalValue || safeTotal)}</div>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Supplier (Optional)</label>
+              <input
+                type="text"
+                disabled={disabled}
+                placeholder="e.g. Wholesale Bazar"
+                value={supplier}
+                onChange={(e) => onSupplierChange && onSupplierChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 disabled:opacity-70"
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Payment Method</label>
+              <select
+                disabled={disabled}
+                value={paymentMethod === 'Split' || paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' ? 'Cash' : paymentMethod}
+                onChange={(e) => onPaymentMethodChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium disabled:opacity-70"
+              >
+                <option value="Cash">Cash</option>
+                <option value="bKash">bKash</option>
+                <option value="Nagad">Nagad</option>
+              </select>
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-[11px] font-medium text-slate-700 cursor-pointer select-none pt-0.5">
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={logPurchaseExpense}
+              onChange={(e) => onLogPurchaseExpenseChange && onLogPurchaseExpenseChange(e.target.checked)}
+              className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+            />
+            <span>Also log as Purchase Expense in Transactions</span>
+          </label>
+        </div>
+      )}
+
+      {isExpense && (
+        <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+          <div className="bg-white p-2 rounded-xl border border-slate-200/70">
+            <label className="text-[10px] font-bold text-slate-400 uppercase block">Total Expense (৳)</label>
+            <input
+              type="number"
+              min="0"
+              disabled={disabled}
+              value={safeTotal}
+              onChange={(e) => onTotalChange && onTotalChange(Math.max(0, Number(e.target.value) || 0))}
+              className="w-full mt-0.5 font-extrabold text-sm text-coral-600 bg-transparent focus:outline-none disabled:opacity-75"
+            />
+          </div>
+
+          <div>
+            <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Payment Method</label>
+            <select
+              disabled={disabled}
+              value={paymentMethod === 'Split' || paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' ? 'Cash' : paymentMethod}
+              onChange={(e) => onPaymentMethodChange(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium disabled:opacity-70"
+            >
+              <option value="Cash">Cash</option>
+              <option value="bKash">bKash</option>
+              <option value="Nagad">Nagad</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {isSaleOrBaki && (
+        <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5 text-xs">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="bg-white p-2 rounded-xl border border-slate-200/70">
+              <div className="text-[10px] font-bold text-slate-400 uppercase">Total Bill</div>
+              <div className="text-sm font-extrabold text-slate-900 mt-0.5">{formatTaka(safeTotal)}</div>
+            </div>
+
+            <div className="bg-white p-2 rounded-xl border border-emerald-200">
+              <label className="text-[10px] font-bold text-emerald-700 uppercase block">Paid Now (৳)</label>
+              <input
+                type="number"
+                min="0"
+                max={safeTotal}
+                disabled={disabled}
+                value={safePaid}
+                onChange={(e) => onPaidChange(Math.max(0, Number(e.target.value) || 0))}
+                className="w-full mt-0.5 font-extrabold text-sm text-emerald-700 bg-transparent focus:outline-none disabled:opacity-75"
+              />
+            </div>
+
+            <div className={`p-2 rounded-xl border ${dueAmount > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200/70'}`}>
+              <div className="text-[10px] font-bold text-amber-800 uppercase">Remaining Baki</div>
+              <div className={`text-sm font-extrabold mt-0.5 ${dueAmount > 0 ? 'text-amber-800' : 'text-slate-400'}`}>
+                {formatTaka(dueAmount)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Paid Via</label>
+              <select
+                disabled={disabled}
+                value={paymentMethod === 'Split' || paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' ? 'Cash' : paymentMethod}
+                onChange={(e) => onPaymentMethodChange(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium disabled:opacity-70"
+              >
+                <option value="Cash">Cash</option>
+                <option value="bKash">bKash</option>
+                <option value="Nagad">Nagad</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
+                Customer Name {dueAmount > 0 && <span className="text-coral-600">*</span>}
+              </label>
+              <input
+                type="text"
+                disabled={disabled}
+                required={dueAmount > 0}
+                placeholder={dueAmount > 0 ? 'Required for Baki...' : 'Walk-in Customer'}
+                value={customerName}
+                onChange={(e) => onCustomerNameChange(e.target.value)}
+                className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
+                  needsCustomer ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200'
+                }`}
+              />
+            </div>
+          </div>
+
+          {needsCustomer && (
+            <div className="flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>Please enter a Customer Name to record {formatTaka(dueAmount)} Baki.</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

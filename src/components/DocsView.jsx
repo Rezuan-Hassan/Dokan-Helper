@@ -679,7 +679,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
               <p className="text-xs text-slate-600 leading-relaxed pl-8">
                 Five years ago, natural speech-to-text in Bengali was unusable, smartphones were expensive, and LLM inference cost dollars per prompt.
                 Today, 4G covers 95% of Bangladesh, mobile financial services (bKash/Nagad) have normalized digital balance tracking, and ultra-fast frontier models
-                (Gemini 2.5/3.8 Flash and Groq Llama 3.3) parse complete transactions in <strong>under 450ms for a fraction of a cent</strong>.
+                (Gemini 3.5 Flash-Lite, Gemma 4, and Groq GPT-OSS) parse complete transactions in <strong>under 450ms for a fraction of a cent</strong>.
               </p>
             </div>
 
@@ -1278,7 +1278,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                     <td className="py-2.5 px-3 font-semibold">Frontier Multi-Model Router (Gemini + Groq)</td>
                     <td className="py-2.5 px-3">Phase 1 (MVP)</td>
                     <td className="py-2.5 px-3"><span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px]">Production Live</span></td>
-                    <td className="py-2.5 px-3 text-slate-500 font-mono">Gemini 3.8/2.5 Flash + Groq Qwen 3.8</td>
+                    <td className="py-2.5 px-3 text-slate-500 font-mono">Gemini 3.5 Flash-Lite + Gemma 4 + Groq GPT-OSS</td>
                   </tr>
                   <tr className="hover:bg-slate-50/70 transition">
                     <td className="py-2.5 px-3 font-semibold">Zod Schema Guardrails & Safe Coercion</td>
@@ -1386,7 +1386,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                 <rect x="600" y="20" width="180" height="110" rx="16" fill="#F5F3FF" stroke="#8B5CF6" strokeWidth="2" />
                 <text x="690" y="48" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#5B21B6">Multi-Model Router</text>
                 <rect x="615" y="58" width="150" height="26" rx="8" fill="#FFFFFF" stroke="#DDD6FE" />
-                <text x="690" y="75" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#7C3AED">Gemini 3.8/2.5 Flash</text>
+                <text x="690" y="75" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#7C3AED">Gemini 3.5 Flash-Lite</text>
                 <rect x="615" y="90" width="150" height="26" rx="8" fill="#FFFFFF" stroke="#DDD6FE" />
                 <text x="690" y="107" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#6D28D9">Groq Qwen 3.8 / Llama 3.3</text>
 
@@ -1509,7 +1509,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                   <span>AI & Model Routing</span>
                 </div>
                 <ul className="text-xs text-slate-500 space-y-1">
-                  <li>• @google/genai (Gemini 3.8/2.5 Flash)</li>
+                  <li>• @google/genai (Gemini 3.5 Flash-Lite / Gemma 4)</li>
                   <li>• Groq Cloud API (Qwen 3.8 27B)</li>
                   <li>• Groq Llama 3.3 70B Versatile</li>
                   <li>• Client-side Hybrid BM25 Retrieval</li>
@@ -1667,7 +1667,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   <tr className="hover:bg-slate-50/70 transition">
                     <td className="py-2.5 px-3 font-mono font-bold">parse_command</td>
-                    <td className="py-2.5 px-3 text-brand-700 font-semibold">Gemini 3.8 / 2.5 Flash</td>
+                    <td className="py-2.5 px-3 text-brand-700 font-semibold">Gemini 3.5 Flash-Lite</td>
                     <td className="py-2.5 px-3 text-purple-700">Groq Qwen 3.8 27B</td>
                     <td className="py-2.5 px-3 text-slate-500">Client regex parser</td>
                   </tr>

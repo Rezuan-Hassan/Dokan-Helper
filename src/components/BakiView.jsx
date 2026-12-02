@@ -9,11 +9,12 @@ import {
   AlertCircle,
   Clock,
   MapPin,
-  Search
+  Search,
+  Camera
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 
-export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms }) {
+export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter }) {
   const [filter, setFilter] = useState('unpaid'); // 'all', 'unpaid', 'paid'
   const [search, setSearch] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -94,13 +95,24 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms })
               Add Customer Due or Send SMS
             </div>
           </div>
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            className="mt-3 w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-md shadow-amber-500/25 transition active:scale-95"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            + Record New Baki Entry
-          </button>
+          <div className="mt-3 flex flex-col sm:flex-row gap-2">
+            {onOpenBulkImporter && (
+              <button
+                onClick={() => onOpenBulkImporter('baki_khata')}
+                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs transition active:scale-95"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                Import Baki Khata
+              </button>
+            )}
+            <button
+              onClick={() => setIsAddModalOpen(true)}
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-md shadow-amber-500/25 transition active:scale-95"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              + Record New Baki Entry
+            </button>
+          </div>
         </div>
       </div>
 

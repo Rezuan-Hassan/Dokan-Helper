@@ -84,15 +84,15 @@ export default function RevenueView({ state }) {
 
     for (const tx of filteredTransactions) {
       const amt = Number(tx.amount) || 0;
-      if (tx.type === 'sale') {
+      if (tx.type === 'sale' || tx.type === 'baki') {
         if (!isBakiSettlement(tx)) {
           grossRevenue += amt;
         }
-        if (tx.paymentMethod !== 'Baki / Credit') {
-          collectedMoney += amt;
-        }
-      } else if (tx.type === 'baki') {
-        grossRevenue += amt;
+        const hasSplitPaid = tx.paidAmount !== null && tx.paidAmount !== undefined && Number(tx.paidAmount) > 0;
+        const collected = hasSplitPaid
+          ? Number(tx.paidAmount)
+          : (tx.type === 'sale' && tx.paymentMethod !== 'Baki / Credit' && tx.paymentMethod !== 'Baki' ? amt : 0);
+        collectedMoney += collected;
       } else if (tx.type === 'expense') {
         totalCosts += amt;
       }
@@ -142,10 +142,21 @@ export default function RevenueView({ state }) {
       if (tx.type === 'sale' || tx.type === 'baki') {
         const amt = Number(tx.amount) || 0;
         const pm = tx.paymentMethod || (tx.type === 'baki' ? 'Baki / Credit' : 'Cash');
-        if (totals[pm] !== undefined) {
-          totals[pm] += amt;
-        } else {
-          totals.Cash += amt;
+        const hasSplitFields = tx.paidAmount !== null && tx.paidAmount !== undefined;
+        const paid = hasSplitFields
+          ? Number(tx.paidAmount) || 0
+          : (tx.type === 'sale' && pm !== 'Baki / Credit' && pm !== 'Baki' ? amt : 0);
+        const due = tx.dueAmount !== null && tx.dueAmount !== undefined
+          ? Number(tx.dueAmount) || 0
+          : (tx.type === 'baki' || pm === 'Baki / Credit' || pm === 'Baki' ? amt : 0);
+
+        if (due > 0) {
+          totals['Baki / Credit'] += due;
+        }
+        if (paid > 0) {
+          if (pm === 'bKash') totals.bKash += paid;
+          else if (pm === 'Nagad') totals.Nagad += paid;
+          else totals.Cash += paid;
         }
       }
     }
@@ -159,19 +170,32 @@ export default function RevenueView({ state }) {
     ];
   }, [filteredTransactions]);
 
-  // Top Revenue Items Table
+  // Top Revenue Items Table (expands multi-item JSONB carts)
   const topItems = useMemo(() => {
     const itemMap = new Map();
     for (const tx of filteredTransactions) {
       if ((tx.type === 'sale' && !isBakiSettlement(tx)) || tx.type === 'baki') {
-        const name = (tx.itemName || tx.description || 'Retail Sale').trim();
-        if (!itemMap.has(name)) {
-          itemMap.set(name, { name, unitsSold: 0, unit: tx.unit || '', totalRevenue: 0 });
+        if (Array.isArray(tx.items) && tx.items.length > 0) {
+          for (const line of tx.items) {
+            const name = (line.item_name || 'Item').trim();
+            if (!itemMap.has(name)) {
+              itemMap.set(name, { name, unitsSold: 0, unit: line.unit || '', totalRevenue: 0 });
+            }
+            const entry = itemMap.get(name);
+            entry.unitsSold += Number(line.quantity) || 1;
+            if (!entry.unit && line.unit) entry.unit = line.unit;
+            entry.totalRevenue += Number(line.line_total) || 0;
+          }
+        } else {
+          const name = (tx.itemName || tx.description || 'Retail Sale').trim();
+          if (!itemMap.has(name)) {
+            itemMap.set(name, { name, unitsSold: 0, unit: tx.unit || '', totalRevenue: 0 });
+          }
+          const entry = itemMap.get(name);
+          entry.unitsSold += Number(tx.quantity) || 1;
+          if (!entry.unit && tx.unit) entry.unit = tx.unit;
+          entry.totalRevenue += Number(tx.amount) || 0;
         }
-        const entry = itemMap.get(name);
-        entry.unitsSold += Number(tx.quantity) || 1;
-        if (!entry.unit && tx.unit) entry.unit = tx.unit;
-        entry.totalRevenue += Number(tx.amount) || 0;
       }
     }
     return Array.from(itemMap.values()).sort((a, b) => b.totalRevenue - a.totalRevenue);

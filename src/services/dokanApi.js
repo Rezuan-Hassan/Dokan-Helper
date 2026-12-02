@@ -10,6 +10,7 @@
 
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { hybridRetrieve } from '../utils/hybridRetrieval';
+import { convertToBaseUnit } from '../utils/unitConverter';
 
 // -------------------------------------------------------------
 // STRICT SUPABASE SCHEMA WHITELIST & PAYLOAD SANITIZER
@@ -46,6 +47,9 @@ const ALLOWED_COLUMNS = {
     'unit',
     'unit_price',
     'amount',
+    'paid_amount',
+    'due_amount',
+    'items',
     'profit',
     'payment_method',
     'category',
@@ -261,6 +265,9 @@ function mapTransactionRow(row) {
     unit: row.unit || '',
     unitPrice: row.unit_price !== null && row.unit_price !== undefined ? Number(row.unit_price) : null,
     amount: Number(row.amount) || 0,
+    paidAmount: row.paid_amount !== null && row.paid_amount !== undefined ? Number(row.paid_amount) : null,
+    dueAmount: row.due_amount !== null && row.due_amount !== undefined ? Number(row.due_amount) : null,
+    items: Array.isArray(row.items) ? row.items : [],
     profit: Number(row.profit) || 0,
     paymentMethod: row.payment_method || 'Cash',
     category: row.category || 'General',
@@ -270,6 +277,132 @@ function mapTransactionRow(row) {
     note: row.note || '',
     timestamp,
     dateKey,
+  };
+}
+
+/**
+ * Matches parsed line items case-insensitively against live Supabase inventory,
+ * auto-fills unit_price/line_total from inventory when unmentioned (0),
+ * converts local Bangladeshi units via unitConverter, and computes real net profit.
+ */
+export function enrichCartWithInventoryPricing(rawAction, currentState) {
+  const inventory = currentState?.inventory || [];
+  const actionType = String(rawAction?.type || 'sale').trim().toLowerCase();
+  const isRestock = actionType === 'restock';
+  const isSaleOrBaki = actionType === 'sale' || actionType === 'baki_add' || actionType === 'baki';
+
+  let rawItems = Array.isArray(rawAction?.items) ? [...rawAction.items] : [];
+  if (rawItems.length === 0 && (rawAction?.item_name || rawAction?.itemName || rawAction?.matchedItem)) {
+    rawItems = [{
+      matchedItemId: rawAction.matchedItemId || rawAction.matchedInventoryId || null,
+      item_name: rawAction.item_name || rawAction.itemName || rawAction.matchedItem || 'Item',
+      quantity: Number(rawAction.quantity) || 1,
+      unit: rawAction.unit || 'pcs',
+      unit_price: 0,
+      line_total: Number(rawAction.total_amount || rawAction.amount || 0),
+    }];
+  }
+
+  let totalProfit = 0;
+
+  const enrichedItems = rawItems.map((it) => {
+    const qty = Number(it.quantity) || 1;
+    const itemName = String(it.item_name || '').trim();
+    let inv = null;
+
+    if (it.matchedItemId) {
+      inv = inventory.find(i => i.id === it.matchedItemId) || null;
+    }
+    if (!inv && itemName) {
+      const lower = itemName.toLowerCase();
+      inv = inventory.find(i => i.name.trim().toLowerCase() === lower)
+        || inventory.find(i => i.name.toLowerCase().includes(lower) || lower.includes(i.name.toLowerCase()))
+        || null;
+    }
+
+    const unit = it.unit || inv?.unit || 'pcs';
+    const targetUnit = inv?.unit || unit;
+    const baseQty = convertToBaseUnit(qty, unit, targetUnit);
+
+    let lineTotal = Number(it.line_total ?? it.lineTotal) || 0;
+    let unitPrice = Number(it.unit_price ?? it.unitPrice) || 0;
+    const parsedBuyPrice = Number(it.buy_price ?? it.buyPrice ?? (isRestock ? unitPrice : 0)) || 0;
+    const parsedSellPrice = Number(it.sell_price ?? it.sellPrice ?? (isSaleOrBaki ? unitPrice : 0)) || 0;
+    const buyPrice = parsedBuyPrice > 0 ? parsedBuyPrice : Number(inv?.costPrice || 0);
+    const sellPrice = parsedSellPrice > 0 ? parsedSellPrice : Number(inv?.sellingPrice || 0);
+
+    if (isRestock && buyPrice > 0) {
+      if (unitPrice === 0) unitPrice = buyPrice;
+      if (lineTotal === 0) lineTotal = Math.round(baseQty * buyPrice);
+    } else if (lineTotal === 0 && unitPrice > 0) {
+      lineTotal = Math.round(qty * unitPrice);
+    } else if (lineTotal > 0 && unitPrice === 0 && qty > 0) {
+      unitPrice = Math.round((lineTotal / qty) * 100) / 100;
+    } else if (lineTotal === 0 && unitPrice === 0 && inv) {
+      const invPrice = isRestock ? Number(inv.costPrice || 0) : Number(inv.sellingPrice || 0);
+      if (invPrice > 0) {
+        lineTotal = Math.round(baseQty * invPrice);
+        unitPrice = qty > 0 ? Math.round((lineTotal / qty) * 100) / 100 : invPrice;
+      }
+    }
+
+    let itemProfit = 0;
+    if (isSaleOrBaki && inv && Number(inv.costPrice || 0) > 0 && lineTotal > 0) {
+      const costTotal = Number(inv.costPrice) * baseQty;
+      itemProfit = Math.round((lineTotal - costTotal) * 100) / 100;
+      totalProfit += itemProfit;
+    }
+
+    return {
+      matchedItemId: inv?.id || it.matchedItemId || null,
+      item_name: inv?.name || itemName || 'Item',
+      quantity: qty,
+      unit,
+      buy_price: buyPrice,
+      sell_price: sellPrice,
+      unit_price: unitPrice,
+      line_total: lineTotal,
+      profit: itemProfit,
+    };
+  });
+
+  const itemsSum = enrichedItems.reduce((sum, it) => sum + (Number(it.line_total) || 0), 0);
+  const explicitTotal = Number(rawAction?.total_amount || rawAction?.amount || 0);
+  const totalAmount = itemsSum > 0 ? itemsSum : explicitTotal;
+
+  let paidAmount = Number(rawAction?.paid_amount) || 0;
+  let dueAmount = Number(rawAction?.due_amount) || 0;
+  let paymentMethod = rawAction?.payment_method || 'Cash';
+
+  if (isRestock || actionType === 'expense') {
+    dueAmount = 0;
+    paidAmount = totalAmount;
+    if (paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' || paymentMethod === 'Split') {
+      paymentMethod = 'Cash';
+    }
+  } else {
+    if (paidAmount > 0 && dueAmount === 0 && totalAmount > paidAmount) {
+      dueAmount = Math.max(0, totalAmount - paidAmount);
+    } else if ((actionType === 'baki_add' || actionType === 'baki') && paidAmount === 0 && totalAmount > 0) {
+      dueAmount = totalAmount;
+    } else if (actionType === 'sale' && paidAmount === 0 && dueAmount === 0 && totalAmount > 0) {
+      paidAmount = totalAmount;
+    }
+
+    if (paidAmount > 0 && dueAmount > 0) {
+      paymentMethod = 'Split';
+    } else if (dueAmount > 0 && paidAmount === 0) {
+      paymentMethod = 'Baki';
+    }
+  }
+
+  return {
+    items: enrichedItems,
+    total_amount: totalAmount,
+    paid_amount: paidAmount,
+    due_amount: dueAmount,
+    payment_method: paymentMethod,
+    profit: Math.round(totalProfit * 100) / 100,
   };
 }
 
@@ -579,23 +712,27 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
           }
         }
 
-        let title = '';
         const actionType = d.type || 'sale';
-        const amt = Number(d.amount) || 0;
+        const enriched = enrichCartWithInventoryPricing({ ...d, type: actionType }, currentState);
+        const amt = enriched.total_amount;
+        const itemSummary = enriched.items.length > 1
+          ? enriched.items.map(it => `${it.item_name} (${it.quantity} ${it.unit})`).join(', ')
+          : (finalItemName || enriched.items[0]?.item_name || null);
 
+        let title = '';
         if (actionType === 'baki_payment') {
           title = `Baki Payment: ${finalCustName || 'Customer'} paid ${formatTaka(amt)}`;
         } else if (actionType === 'baki_add') {
-          title = `Baki (Due): ${finalItemName || 'Groceries'} - ${finalCustName || 'Customer'}`;
+          title = `Baki (Due): ${itemSummary || 'Groceries'} - ${finalCustName || 'Customer'}`;
         } else if (actionType === 'restock') {
-          title = `Restock: ${d.quantity ? `${d.quantity} ${finalUnit || 'units'} ` : ''}${finalItemName || 'Inventory Stock'}`;
+          title = `Restock: ${itemSummary || 'Inventory Stock'}`;
         } else if (actionType === 'sale') {
-          title = `Sale: ${d.quantity ? `${d.quantity} ${finalUnit || 'units'} ` : ''}${finalItemName || 'Retail Sale'}`;
+          title = `Sale: ${itemSummary || 'Retail Sale'}`;
         } else {
-          title = `Expense: ${finalItemName || 'Shop Operating Expense'}`;
+          title = `Expense: ${itemSummary || 'Shop Operating Expense'}`;
         }
 
-        const modelProvider = json.provider || json.source || 'Gemini 3.8 Flash';
+        const modelProvider = json.provider || json.source || 'Gemini Flash-Lite';
 
         return {
           success: true,
@@ -607,14 +744,20 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
             type: actionType,
             title,
             amount: amt,
-            quantity: typeof d.quantity === 'number' ? d.quantity : (parseFloat(d.quantity) || null),
-            unit: finalUnit || 'kg',
-            matchedItem: finalItemName,
-            matchedInventoryId: finalItemId,
+            total_amount: amt,
+            paid_amount: enriched.paid_amount,
+            due_amount: enriched.due_amount,
+            paymentMethod: enriched.payment_method,
+            profit: enriched.profit,
+            items: enriched.items,
+            quantity: typeof d.quantity === 'number' ? d.quantity : (enriched.items[0]?.quantity ?? null),
+            unit: finalUnit || enriched.items[0]?.unit || 'kg',
+            matchedItem: finalItemName || enriched.items[0]?.item_name || null,
+            matchedInventoryId: finalItemId || enriched.items[0]?.matchedItemId || null,
             customerName: finalCustName || (actionType === 'expense' ? 'Operating Expense' : 'Walk-in Customer'),
             matchedCustomerId: finalCustId,
             confidence: 99,
-            reasoning: d.note || `Matched existing records: ${finalCustId ? `Customer [${finalCustName}]` : 'New Customer'}, ${finalItemId ? `Item [${finalItemName}]` : 'General Item'}`
+            reasoning: d.note || `Matched ${enriched.items.length} item(s)${finalCustId ? ` · Customer [${finalCustName}]` : ''}`
           }
         };
       }
@@ -705,9 +848,31 @@ export async function confirmTransaction(txData, currentState, userId) {
   }
 
   const nowIso = new Date().toISOString();
-  const amount = Math.max(0, Number(txData.amount) || 0);
-  const quantity = txData.quantity ? Number(txData.quantity) : null;
-  const actionType = String(txData.type || 'sale').trim().toLowerCase(); // 'sale' | 'expense' | 'baki_add' | 'baki_payment' | 'restock' | 'baki'
+  const actionType = String(txData.type || 'sale').trim().toLowerCase();
+
+  // Enrich multi-item cart & calculate profit/totals
+  const enriched = enrichCartWithInventoryPricing({ ...txData, type: actionType }, currentState);
+  const items = enriched.items;
+  const totalAmount = Math.max(0, Number(txData.total_amount ?? txData.amount ?? enriched.total_amount) || 0);
+  let paidAmount = Math.max(0, Number(txData.paid_amount ?? enriched.paid_amount) || 0);
+  let dueAmount = Math.max(0, Number(txData.due_amount ?? enriched.due_amount) || 0);
+
+  if (actionType === 'sale' && paidAmount === 0 && dueAmount === 0 && totalAmount > 0) {
+    paidAmount = totalAmount;
+  } else if ((actionType === 'baki_add' || actionType === 'baki') && paidAmount === 0 && dueAmount === 0 && totalAmount > 0) {
+    dueAmount = totalAmount;
+  }
+
+  let paymentMethod = txData.paymentMethod || txData.payment_method || enriched.payment_method || 'Cash';
+  if (paidAmount > 0 && dueAmount > 0) {
+    paymentMethod = 'Split';
+  } else if (dueAmount > 0 && paidAmount === 0) {
+    paymentMethod = 'Baki';
+  }
+
+  const itemSummary = items.length > 0
+    ? items.map(it => `${it.item_name} (${it.quantity} ${it.unit})`).join(', ')
+    : (txData.itemName || txData.matchedItem || txData.title || 'Transaction');
 
   let message = '';
 
@@ -717,7 +882,7 @@ export async function confirmTransaction(txData, currentState, userId) {
       const byId = (currentState.customersBaki || []).find(c => c.id === txData.matchedCustomerId);
       if (byId) return byId;
     }
-    const cleanName = (txData.customerName || '').trim();
+    const cleanName = (txData.customerName || txData.customer_name || '').trim();
     if (!cleanName || ['walk-in customer', 'operating expense', 'wholesale supplier'].includes(cleanName.toLowerCase())) {
       return null;
     }
@@ -730,7 +895,6 @@ export async function confirmTransaction(txData, currentState, userId) {
     );
     if (localMatch) return localMatch;
 
-    // Fallback DB case-insensitive check
     const { data: dbMatch } = await supabase
       .from('customers')
       .select('*')
@@ -740,16 +904,16 @@ export async function confirmTransaction(txData, currentState, userId) {
     return dbMatch ? mapCustomerRow(dbMatch) : null;
   };
 
-  // Case-insensitive inventory resolver (memory + DB ilike check)
-  const resolveInventoryItem = async () => {
-    if (txData.matchedInventoryId) {
-      const byId = (currentState.inventory || []).find(i => i.id === txData.matchedInventoryId);
+  // Case-insensitive inventory resolver for a specific line item
+  const resolveLineInventory = async (lineItem) => {
+    if (lineItem?.matchedItemId) {
+      const byId = (currentState.inventory || []).find(i => i.id === lineItem.matchedItemId);
       if (byId) return byId;
     }
-    const itemName = (txData.matchedItem || txData.itemName || '').trim();
-    if (!itemName) return null;
+    const name = (lineItem?.item_name || '').trim();
+    if (!name) return null;
     const localMatch = (currentState.inventory || []).find(
-      i => i.name.trim().toLowerCase() === itemName.toLowerCase()
+      i => i.name.trim().toLowerCase() === name.toLowerCase()
     );
     if (localMatch) return localMatch;
 
@@ -757,272 +921,242 @@ export async function confirmTransaction(txData, currentState, userId) {
       .from('inventory')
       .select('*')
       .eq('user_id', userId)
-      .ilike('name', itemName)
+      .ilike('name', name)
       .maybeSingle();
     return dbMatch ? mapInventoryRow(dbMatch) : null;
   };
 
-  // Helper to update inventory quantity safely (clamped >= 0)
-  const adjustInventoryStock = async (item, delta) => {
-    if (!item || !delta) return null;
-    const nextQuantity = Math.max(0, Number(item.stock || 0) + delta);
-    const { error } = await supabase
-      .from('inventory')
-      .update(
-        sanitizePayload('inventory', {
-          quantity: nextQuantity,
-          updated_at: nowIso,
-        })
-      )
-      .eq('id', item.id)
-      .eq('user_id', userId);
-    if (error) throw error;
-    return { item, nextQuantity };
-  };
-
-  const matchedItemObj = await resolveInventoryItem();
-  const unitPrice = quantity && quantity > 0
-    ? Math.round((amount / quantity) * 100) / 100
-    : (matchedItemObj?.sellingPrice || amount);
-
   // 1. Baki Payment (Customer clears / pays existing due)
   if (actionType === 'baki_payment') {
+    const payAmt = paidAmount > 0 ? paidAmount : totalAmount;
     const cust = await resolveCustomer();
     if (cust) {
-      const nextDue = Math.max(0, Number(cust.totalDue || 0) - amount);
+      const nextDue = Math.max(0, Number(cust.totalDue || 0) - payAmt);
       const { error: custErr } = await supabase
         .from('customers')
-        .update(
-          sanitizePayload('customers', {
-            total_due: nextDue,
-            updated_at: nowIso,
-          })
-        )
+        .update(sanitizePayload('customers', { total_due: nextDue, updated_at: nowIso }))
         .eq('id', cust.id)
         .eq('user_id', userId);
       if (custErr) throw custErr;
-      message = `${cust.customerName} paid ${formatTaka(amount)}. Remaining due: ${formatTaka(nextDue)}`;
+      message = `${cust.customerName} paid ${formatTaka(payAmt)}. Remaining due: ${formatTaka(nextDue)}`;
     } else {
-      message = `Recorded payment of ${formatTaka(amount)} from ${txData.customerName || 'Customer'}`;
+      message = `Recorded payment of ${formatTaka(payAmt)} from ${txData.customerName || 'Customer'}`;
     }
 
-    const { error: txErr } = await supabase
-      .from('transactions')
-      .insert(
-        sanitizePayload('transactions', {
-          user_id: userId,
-          type: 'sale',
-          item_name: 'Baki Payment',
-          quantity: null,
-          unit: null,
-          unit_price: amount,
-          amount,
-          profit: 0,
-          payment_method: 'Cash',
-          category: 'Baki Settlement',
-          status: 'completed',
-          customer_id: cust?.id || null,
-          customer_name: cust?.customerName || txData.customerName || 'Customer',
-          note: `Baki Payment: ${cust?.customerName || txData.customerName || 'Customer'} paid ${formatTaka(amount)}`,
-        })
-      );
+    const { error: txErr } = await supabase.from('transactions').insert(
+      sanitizePayload('transactions', {
+        user_id: userId,
+        type: 'sale',
+        item_name: 'Baki Payment',
+        quantity: null,
+        unit: null,
+        unit_price: payAmt,
+        amount: payAmt,
+        paid_amount: payAmt,
+        due_amount: 0,
+        items: [],
+        profit: 0,
+        payment_method: paymentMethod === 'Baki' ? 'Cash' : paymentMethod,
+        category: 'Baki Settlement',
+        status: 'completed',
+        customer_id: cust?.id || null,
+        customer_name: cust?.customerName || txData.customerName || 'Customer',
+        note: `Baki Payment: ${cust?.customerName || txData.customerName || 'Customer'} paid ${formatTaka(payAmt)}`,
+      })
+    );
     if (txErr) throw txErr;
 
-  // 2. Add Baki (Customer takes goods on credit)
-  } else if (actionType === 'baki_add' || actionType === 'baki') {
-    let cust = await resolveCustomer();
-    let customerId = cust?.id || null;
-    const customerName = cust?.customerName || (txData.customerName || 'Customer').trim();
-
-    if (cust) {
-      const nextDue = Math.max(0, Number(cust.totalDue || 0) + amount);
-      const { error: custErr } = await supabase
-        .from('customers')
-        .update(
-          sanitizePayload('customers', {
-            total_due: nextDue,
-            notes: txData.title || cust.itemsNote || 'Groceries',
-            updated_at: nowIso,
-          })
-        )
-        .eq('id', cust.id)
-        .eq('user_id', userId);
-      if (custErr) throw custErr;
-      message = `Updated ${cust.customerName}'s due to ${formatTaka(nextDue)} (+${formatTaka(amount)})`;
-    } else {
-      const { data: insertedCust, error: newCustErr } = await supabase
-        .from('customers')
-        .insert(
-          sanitizePayload('customers', {
-            user_id: userId,
-            name: customerName,
-            phone: txData.phone || null,
-            address: txData.address || null,
-            notes: txData.title || 'Groceries',
-            total_due: amount,
-            updated_at: nowIso,
-          })
-        )
-        .select('id')
-        .maybeSingle();
-      if (newCustErr) throw newCustErr;
-      customerId = insertedCust?.id || null;
-      message = `Added new due of ${formatTaka(amount)} for ${customerName}`;
-    }
-
-    if (matchedItemObj && quantity && quantity > 0) {
-      await adjustInventoryStock(matchedItemObj, -quantity);
-    }
-
-    const { error: txErr } = await supabase
-      .from('transactions')
-      .insert(
-        sanitizePayload('transactions', {
-          user_id: userId,
-          type: 'baki',
-          item_name: matchedItemObj?.name || txData.matchedItem || 'Groceries',
-          quantity,
-          unit: txData.unit || matchedItemObj?.unit || null,
-          unit_price: unitPrice,
-          amount,
-          profit: matchedItemObj && quantity ? Math.max(0, amount - (matchedItemObj.costPrice || 0) * quantity) : 0,
-          payment_method: 'Baki / Credit',
-          category: txData.category || matchedItemObj?.category || 'Baki Credit',
-          status: 'unpaid',
-          customer_id: customerId,
-          customer_name: customerName,
-          note: txData.title || `Baki: ${customerName}`,
-        })
-      );
+  // 2. Operating Expense
+  } else if (actionType === 'expense') {
+    const { error: txErr } = await supabase.from('transactions').insert(
+      sanitizePayload('transactions', {
+        user_id: userId,
+        type: 'expense',
+        item_name: itemSummary || 'Shop Expense',
+        quantity: items[0]?.quantity ?? null,
+        unit: items[0]?.unit || null,
+        unit_price: totalAmount,
+        amount: totalAmount,
+        paid_amount: totalAmount,
+        due_amount: 0,
+        items,
+        profit: 0,
+        payment_method: paymentMethod,
+        category: txData.category || 'Operating Expense',
+        status: 'completed',
+        customer_id: null,
+        customer_name: txData.customerName || 'Operating Expense',
+        note: txData.title || itemSummary || 'Shop Expense',
+      })
+    );
     if (txErr) throw txErr;
+    message = `Expense recorded: ${formatTaka(totalAmount)}`;
 
-  // 3. Restock (Auto-creates or updates inventory + logs expense)
+  // 3. Restock (Loops through items[], auto-creates or increments inventory + optional expense log)
   } else if (actionType === 'restock') {
-    const restockName = (matchedItemObj?.name || txData.itemName || txData.matchedItem || '').trim();
-    const restockQty = Math.max(0, Number(quantity) || 0);
-    const restockUnit = (txData.unit || matchedItemObj?.unit || 'pcs').trim();
-    const computedBuyPrice = amount > 0 && restockQty > 0
-      ? Math.round((amount / restockQty) * 100) / 100
-      : null;
+    for (const line of items) {
+      const invObj = await resolveLineInventory(line);
+      const lineQty = Math.max(0, Number(line.quantity) || 0);
+      const lineUnit = (line.unit || invObj?.unit || 'pcs').trim();
+      const baseQty = invObj ? convertToBaseUnit(lineQty, lineUnit, invObj.unit) : lineQty;
+      const lineTotal = Number(line.line_total) || 0;
+      const explicitBuyPrice = Number(line.buy_price) || 0;
+      const explicitSellPrice = Number(line.sell_price) || 0;
+      const resolvedBuyPrice = explicitBuyPrice > 0
+        ? explicitBuyPrice
+        : (lineTotal > 0 && baseQty > 0 ? Math.round((lineTotal / baseQty) * 100) / 100 : 0);
 
-    if (matchedItemObj) {
-      const nextQuantity = Math.max(0, Number(matchedItemObj.stock || 0) + restockQty);
-      const updateFields = {
-        quantity: nextQuantity,
-        unit: restockUnit || matchedItemObj.unit,
-        updated_at: nowIso,
-      };
-      if (computedBuyPrice !== null) {
-        updateFields.buy_price = computedBuyPrice;
+      if (invObj) {
+        const nextQty = Math.max(0, Number(invObj.stock || 0) + baseQty);
+        const updateFields = { quantity: nextQty, updated_at: nowIso };
+        if (resolvedBuyPrice > 0) updateFields.buy_price = resolvedBuyPrice;
+        if (explicitSellPrice > 0) updateFields.sell_price = explicitSellPrice;
+        const { error: invErr } = await supabase
+          .from('inventory')
+          .update(sanitizePayload('inventory', updateFields))
+          .eq('id', invObj.id)
+          .eq('user_id', userId);
+        if (invErr) throw invErr;
+      } else if (line.item_name) {
+        const { error: invInsertErr } = await supabase
+          .from('inventory')
+          .insert(
+            sanitizePayload('inventory', {
+              user_id: userId,
+              name: line.item_name.trim(),
+              category: txData.category || 'Grocery',
+              quantity: lineQty,
+              unit: lineUnit,
+              buy_price: resolvedBuyPrice,
+              sell_price: explicitSellPrice,
+              low_stock_threshold: 5,
+              supplier: txData.supplier || null,
+              updated_at: nowIso,
+            })
+          );
+        if (invInsertErr) throw invInsertErr;
       }
-      const { error: invUpdateErr } = await supabase
-        .from('inventory')
-        .update(sanitizePayload('inventory', updateFields))
-        .eq('id', matchedItemObj.id)
-        .eq('user_id', userId);
-      if (invUpdateErr) throw invUpdateErr;
-      message = `Restocked ${restockQty} ${restockUnit} of ${matchedItemObj.name}. New stock: ${nextQuantity}`;
-    } else if (restockName) {
-      const { error: invInsertErr } = await supabase
-        .from('inventory')
-        .insert(
-          sanitizePayload('inventory', {
-            user_id: userId,
-            name: restockName,
-            category: txData.category || 'Grocery',
-            quantity: restockQty,
-            unit: restockUnit,
-            buy_price: computedBuyPrice || 0,
-            sell_price: 0,
-            low_stock_threshold: 5,
-            updated_at: nowIso,
-          })
-        );
-      if (invInsertErr) throw invInsertErr;
-      message = `Added ${restockQty} ${restockUnit} of ${restockName} to inventory`;
-    } else {
-      message = `Recorded restock purchase (${formatTaka(amount)})`;
     }
 
-    const { error: txErr } = await supabase
-      .from('transactions')
-      .insert(
+    const shouldLogExpense = txData.logPurchaseExpense !== false && totalAmount > 0;
+    if (shouldLogExpense) {
+      const safePm = paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' || paymentMethod === 'Split' ? 'Cash' : paymentMethod;
+      const { error: txErr } = await supabase.from('transactions').insert(
         sanitizePayload('transactions', {
           user_id: userId,
           type: 'expense',
-          item_name: restockName || 'Inventory Restock',
-          quantity: restockQty > 0 ? restockQty : quantity,
-          unit: restockUnit || null,
-          unit_price: computedBuyPrice || unitPrice,
-          amount,
+          item_name: itemSummary || 'Inventory Restock',
+          quantity: items.length === 1 ? items[0].quantity : null,
+          unit: items.length === 1 ? items[0].unit : null,
+          unit_price: items.length === 1 ? (items[0].buy_price || items[0].unit_price) : totalAmount,
+          amount: totalAmount,
+          paid_amount: totalAmount,
+          due_amount: 0,
+          items,
           profit: 0,
-          payment_method: txData.paymentMethod || 'Cash',
+          payment_method: safePm,
           category: 'Inventory Restock',
           status: 'completed',
           customer_id: null,
-          customer_name: txData.customerName || 'Wholesale Supplier',
-          note: txData.title || `Restock: ${restockName || 'Inventory'}`,
+          customer_name: txData.supplier || 'Wholesale Supplier',
+          note: txData.title || `Restock: ${itemSummary}`,
         })
       );
-    if (txErr) throw txErr;
+      if (txErr) throw txErr;
+    }
+    message = `Added to inventory: ${itemSummary}`;
 
-  // 4. Sale (Deducts inventory + logs sale)
-  } else if (actionType === 'sale') {
-    if (matchedItemObj && quantity && quantity > 0) {
-      await adjustInventoryStock(matchedItemObj, -quantity);
+  // 4. Sale / Baki / Split-Payment Cart
+  } else {
+    // Deduct every item from inventory using Bangladeshi unit conversion
+    for (const line of items) {
+      const invObj = await resolveLineInventory(line);
+      if (invObj && Number(line.quantity) > 0) {
+        const baseQty = convertToBaseUnit(line.quantity, line.unit, invObj.unit);
+        const nextQty = Math.max(0, Number((Number(invObj.stock || 0) - baseQty).toFixed(4)));
+        const { error: invErr } = await supabase
+          .from('inventory')
+          .update(sanitizePayload('inventory', { quantity: nextQty, updated_at: nowIso }))
+          .eq('id', invObj.id)
+          .eq('user_id', userId);
+        if (invErr) throw invErr;
+      }
     }
 
-    const computedProfit = matchedItemObj && quantity
-      ? Math.max(0, amount - (matchedItemObj.costPrice || 0) * quantity)
-      : 0;
+    // Handle customer credit when dueAmount > 0
+    let customerId = null;
+    const rawCustName = (txData.customerName || txData.customer_name || '').trim();
+    const isNamedCustomer = rawCustName && rawCustName.toLowerCase() !== 'walk-in customer';
 
-    const { error: txErr } = await supabase
-      .from('transactions')
-      .insert(
-        sanitizePayload('transactions', {
-          user_id: userId,
-          type: 'sale',
-          item_name: matchedItemObj?.name || txData.matchedItem || 'Retail Sale',
-          quantity,
-          unit: txData.unit || matchedItemObj?.unit || null,
-          unit_price: unitPrice,
-          amount,
-          profit: computedProfit,
-          payment_method: txData.paymentMethod || 'Cash',
-          category: txData.category || matchedItemObj?.category || 'Retail Sale',
-          status: 'completed',
-          customer_id: null,
-          customer_name: txData.customerName || 'Walk-in Customer',
-          note: txData.title || 'Retail Sale',
-        })
-      );
-    if (txErr) throw txErr;
-    message = `Sale recorded: ${formatTaka(amount)}`;
+    if (dueAmount > 0 && isNamedCustomer) {
+      const existingCust = await resolveCustomer();
+      if (existingCust) {
+        customerId = existingCust.id;
+        const nextDue = Math.max(0, Number(existingCust.totalDue || 0) + dueAmount);
+        const { error: custErr } = await supabase
+          .from('customers')
+          .update(
+            sanitizePayload('customers', {
+              total_due: nextDue,
+              notes: itemSummary || existingCust.itemsNote || 'Groceries',
+              updated_at: nowIso,
+            })
+          )
+          .eq('id', existingCust.id)
+          .eq('user_id', userId);
+        if (custErr) throw custErr;
+      } else {
+        const { data: insertedCust, error: newCustErr } = await supabase
+          .from('customers')
+          .insert(
+            sanitizePayload('customers', {
+              user_id: userId,
+              name: rawCustName,
+              phone: txData.phone || null,
+              address: txData.address || null,
+              notes: itemSummary || 'Groceries',
+              total_due: dueAmount,
+              updated_at: nowIso,
+            })
+          )
+          .select('id')
+          .maybeSingle();
+        if (newCustErr) throw newCustErr;
+        customerId = insertedCust?.id || null;
+      }
+    }
 
-  // 5. Operating Expense
-  } else {
-    const { error: txErr } = await supabase
-      .from('transactions')
-      .insert(
-        sanitizePayload('transactions', {
-          user_id: userId,
-          type: 'expense',
-          item_name: txData.matchedItem || 'Shop Expense',
-          quantity,
-          unit: txData.unit || null,
-          unit_price: amount,
-          amount,
-          profit: 0,
-          payment_method: txData.paymentMethod || 'Cash',
-          category: txData.category || 'Operating Expense',
-          status: 'completed',
-          customer_id: null,
-          customer_name: txData.customerName || 'Operating Expense',
-          note: txData.title || 'Shop Expense',
-        })
-      );
+    const txTypeForDb = dueAmount > 0 && paidAmount === 0 ? 'baki' : 'sale';
+    const { error: txErr } = await supabase.from('transactions').insert(
+      sanitizePayload('transactions', {
+        user_id: userId,
+        type: txTypeForDb,
+        item_name: itemSummary || 'Retail Sale',
+        quantity: items.length === 1 ? items[0].quantity : null,
+        unit: items.length === 1 ? items[0].unit : null,
+        unit_price: items.length === 1 ? items[0].unit_price : totalAmount,
+        amount: totalAmount,
+        paid_amount: paidAmount,
+        due_amount: dueAmount,
+        items,
+        profit: enriched.profit,
+        payment_method: paymentMethod,
+        category: txData.category || (txTypeForDb === 'baki' ? 'Baki Credit' : 'Retail Sale'),
+        status: dueAmount > 0 ? (paidAmount > 0 ? 'partial' : 'unpaid') : 'completed',
+        customer_id: customerId,
+        customer_name: rawCustName || 'Walk-in Customer',
+        note: txData.title || `${txTypeForDb === 'baki' ? 'Baki' : 'Sale'}: ${itemSummary}`,
+      })
+    );
     if (txErr) throw txErr;
-    message = `Expense recorded: ${formatTaka(amount)}`;
+
+    if (paidAmount > 0 && dueAmount > 0) {
+      message = `Split sale saved: ${formatTaka(paidAmount)} paid + ${formatTaka(dueAmount)} due (${rawCustName})`;
+    } else if (dueAmount > 0) {
+      message = `Recorded ${formatTaka(dueAmount)} due for ${rawCustName || 'Customer'}`;
+    } else {
+      message = `Sale recorded: ${formatTaka(totalAmount)}`;
+    }
   }
 
   const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
@@ -1389,7 +1523,7 @@ export async function sendAssistantChat({
   message,
   history = [],
   state,
-  modelId = 'gemini-2.5-flash-lite',
+  modelId = 'gemini-3.5-flash-lite',
   provider = 'google',
 }) {
   if (!message || !message.trim()) {
@@ -1402,7 +1536,9 @@ export async function sendAssistantChat({
   const shopContext = {
     shop: {
       name: currentState.shopInfo?.name || 'My Dokan',
+      shop_name: currentState.shopInfo?.name || 'My Dokan',
       owner: currentState.shopInfo?.proprietor || '',
+      owner_name: currentState.shopInfo?.proprietor || '',
     },
     metricsSummary: retrieved.metricsSummary,
     inventory: (currentState.inventory || []).slice(0, 40).map(i => ({
@@ -1453,13 +1589,27 @@ export async function sendAssistantChat({
     if (res.ok) {
       const json = await res.json();
       if (json.success && !json.fallback && json.data) {
+        let proposed = json.data.proposedAction || null;
+        if (json.data.mode === 'action' && proposed) {
+          const enriched = enrichCartWithInventoryPricing(proposed, currentState);
+          proposed = {
+            ...proposed,
+            items: enriched.items,
+            total_amount: enriched.total_amount,
+            amount: enriched.total_amount,
+            paid_amount: enriched.paid_amount,
+            due_amount: enriched.due_amount,
+            payment_method: enriched.payment_method,
+            profit: enriched.profit,
+          };
+        }
         return {
           success: true,
           isOfflineFallback: false,
           provider: json.provider || json.source || modelId,
           mode: json.data.mode || 'answer',
           reply: json.data.reply || '',
-          proposedAction: json.data.proposedAction || null,
+          proposedAction: proposed,
         };
       }
     }
@@ -1542,4 +1692,290 @@ export function exportInventoryCsv(inventory) {
     return `"${item.sku}","${name}","${item.category}","${item.stock}","${item.unit}","${item.costPrice}","${item.sellingPrice}","${totalVal}","${isLow ? 'Low Stock' : 'Healthy'}"`;
   }).join('\n');
   exportToCsvWithBom('dokan-helper-inventory.csv', headers + rows);
+}
+
+// -------------------------------------------------------------
+// BULK PHOTO IMPORTER (Gemini 3.5 Flash-Lite Vision + Batch Sync)
+// -------------------------------------------------------------
+
+export async function scanBulkDocument({
+  image,
+  mimeType = 'image/jpeg',
+  scanMode = 'auto',
+  existingItems = [],
+  existingCustomers = [],
+}) {
+  if (!image) {
+    throw new Error('Please upload or capture a photo first.');
+  }
+
+  const res = await fetch('/api/gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'scan_bulk_document',
+      payload: { image, mimeType, scanMode, existingItems, existingCustomers },
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(errText || `Scan failed with status ${res.status}`);
+  }
+
+  const json = await res.json();
+  if (!json.success || !json.data) {
+    throw new Error(json.error || 'Could not extract rows from this photo.');
+  }
+
+  return {
+    detectedMode: json.data.detectedMode || (scanMode !== 'auto' ? scanMode : 'wholesale_memo'),
+    summary: json.data.summary || '',
+    rows: Array.isArray(json.data.rows) ? json.data.rows : [],
+    provider: json.provider || 'Gemini 3.5 Flash-Lite',
+  };
+}
+
+export async function importBulkRows({ mode, rows = [], logRestockExpense = true }, _currentState, userId) {
+  if (!userId || !supabase) {
+    throw new Error('Authentication required to import records.');
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('No rows selected to import.');
+  }
+
+  const nowIso = new Date().toISOString();
+  let importedCount = 0;
+
+  if (mode === 'baki_khata') {
+    for (const row of rows) {
+      const custName = String(row.customer_name || '').trim();
+      const dueAmount = Number(row.due_amount) || 0;
+      if (!custName || dueAmount <= 0) continue;
+
+      const phone = String(row.phone || '').trim();
+      const note = String(row.note || '').trim();
+
+      const { data: existingList } = await supabase
+        .from('customers')
+        .select('id, name, phone, notes, total_due')
+        .eq('user_id', userId)
+        .ilike('name', custName)
+        .limit(1);
+
+      let customerId = null;
+      if (existingList && existingList.length > 0) {
+        const existing = existingList[0];
+        customerId = existing.id;
+        const nextDue = Math.round((Number(existing.total_due || 0) + dueAmount) * 100) / 100;
+        const updatePayload = sanitizePayload('customers', {
+          total_due: nextDue,
+          phone: existing.phone || phone || null,
+          notes: note ? [existing.notes, note].filter(Boolean).join(' · ') : existing.notes,
+          updated_at: nowIso,
+        });
+        await supabase.from('customers').update(updatePayload).eq('id', customerId).eq('user_id', userId);
+      } else {
+        const insertPayload = sanitizePayload('customers', {
+          user_id: userId,
+          name: custName,
+          phone: phone || null,
+          notes: note || 'Imported from Baki Khata photo',
+          total_due: dueAmount,
+          created_at: nowIso,
+          updated_at: nowIso,
+        });
+        const { data: inserted } = await supabase
+          .from('customers')
+          .insert(insertPayload)
+          .select('id')
+          .single();
+        customerId = inserted?.id || null;
+      }
+
+      const txPayload = sanitizePayload('transactions', {
+        user_id: userId,
+        type: 'baki',
+        item_name: 'Baki Khata Import',
+        quantity: 1,
+        unit: 'entry',
+        unit_price: dueAmount,
+        amount: dueAmount,
+        profit: 0,
+        payment_method: 'Baki',
+        category: 'Baki Ledger',
+        status: 'Verified',
+        customer_id: customerId,
+        customer_name: custName,
+        note: note || 'Imported from Baki Khata photo',
+        created_at: nowIso,
+      });
+      await supabase.from('transactions').insert(txPayload);
+      importedCount += 1;
+    }
+  } else if (mode === 'wholesale_memo') {
+    for (const row of rows) {
+      const itemName = String(row.item_name || '').trim();
+      if (!itemName) continue;
+
+      const rawQty = Number(row.quantity) || 1;
+      const converted = convertToBaseUnit(rawQty, row.unit || 'pcs');
+      const qty = converted.quantity > 0 ? converted.quantity : rawQty;
+      const unit = converted.unit || String(row.unit || 'pcs').trim() || 'pcs';
+
+      const rawLineTotal = Number(row.line_total) || 0;
+      const buyPrice = Number(row.buy_price) > 0
+        ? Number(row.buy_price)
+        : (qty > 0 && rawLineTotal > 0 ? Math.round((rawLineTotal / qty) * 100) / 100 : 0);
+      const sellPrice = Number(row.sell_price) > 0 ? Number(row.sell_price) : 0;
+      const lineTotal = rawLineTotal > 0 ? rawLineTotal : Math.round(qty * buyPrice);
+
+      const { data: existingList } = await supabase
+        .from('inventory')
+        .select('id, name, quantity, unit, buy_price, sell_price')
+        .eq('user_id', userId)
+        .ilike('name', itemName)
+        .limit(1);
+
+      if (existingList && existingList.length > 0) {
+        const existing = existingList[0];
+        const nextQty = Math.round((Number(existing.quantity || 0) + qty) * 1000) / 1000;
+        const updatePayload = sanitizePayload('inventory', {
+          quantity: nextQty,
+          unit: unit || existing.unit || 'pcs',
+          buy_price: buyPrice > 0 ? buyPrice : Number(existing.buy_price || 0),
+          sell_price: sellPrice > 0 ? sellPrice : Number(existing.sell_price || 0),
+          updated_at: nowIso,
+        });
+        await supabase.from('inventory').update(updatePayload).eq('id', existing.id).eq('user_id', userId);
+      } else {
+        const insertPayload = sanitizePayload('inventory', {
+          user_id: userId,
+          name: itemName,
+          category: 'Grocery',
+          quantity: qty,
+          unit,
+          buy_price: buyPrice,
+          sell_price: sellPrice,
+          low_stock_threshold: 5,
+          created_at: nowIso,
+          updated_at: nowIso,
+        });
+        await supabase.from('inventory').insert(insertPayload);
+      }
+
+      if (logRestockExpense && lineTotal > 0) {
+        const txPayload = sanitizePayload('transactions', {
+          user_id: userId,
+          type: 'restock',
+          item_name: itemName,
+          quantity: qty,
+          unit,
+          unit_price: buyPrice,
+          amount: lineTotal,
+          profit: 0,
+          payment_method: 'Cash',
+          category: 'Inventory Restock',
+          status: 'Verified',
+          customer_name: 'Wholesale Supplier',
+          note: 'Imported from Wholesale Memo photo',
+          created_at: nowIso,
+        });
+        await supabase.from('transactions').insert(txPayload);
+      }
+      importedCount += 1;
+    }
+  } else if (mode === 'sales_sheet') {
+    for (const row of rows) {
+      const itemName = String(row.item_name || '').trim();
+      if (!itemName) continue;
+
+      const rawQty = Number(row.quantity) || 1;
+      const converted = convertToBaseUnit(rawQty, row.unit || 'pcs');
+      const qty = converted.quantity > 0 ? converted.quantity : rawQty;
+      const unit = converted.unit || String(row.unit || 'pcs').trim() || 'pcs';
+
+      const amount = Number(row.amount) || 0;
+      const unitPrice = qty > 0 && amount > 0 ? Math.round((amount / qty) * 100) / 100 : 0;
+      const isBaki = String(row.paid_status || '').toLowerCase() === 'baki';
+      const custName = String(row.customer_name || '').trim();
+
+      let profit = 0;
+      const { data: existingInv } = await supabase
+        .from('inventory')
+        .select('id, quantity, buy_price')
+        .eq('user_id', userId)
+        .ilike('name', itemName)
+        .limit(1);
+
+      if (existingInv && existingInv.length > 0) {
+        const inv = existingInv[0];
+        const nextQty = Math.max(0, Math.round((Number(inv.quantity || 0) - qty) * 1000) / 1000);
+        if (Number(inv.buy_price || 0) > 0 && amount > 0) {
+          profit = Math.round((amount - Number(inv.buy_price) * qty) * 100) / 100;
+        }
+        await supabase
+          .from('inventory')
+          .update(sanitizePayload('inventory', { quantity: nextQty, updated_at: nowIso }))
+          .eq('id', inv.id)
+          .eq('user_id', userId);
+      }
+
+      let customerId = null;
+      if (isBaki && custName && amount > 0) {
+        const { data: existingCust } = await supabase
+          .from('customers')
+          .select('id, total_due')
+          .eq('user_id', userId)
+          .ilike('name', custName)
+          .limit(1);
+
+        if (existingCust && existingCust.length > 0) {
+          customerId = existingCust[0].id;
+          const nextDue = Math.round((Number(existingCust[0].total_due || 0) + amount) * 100) / 100;
+          await supabase
+            .from('customers')
+            .update(sanitizePayload('customers', { total_due: nextDue, updated_at: nowIso }))
+            .eq('id', customerId)
+            .eq('user_id', userId);
+        } else {
+          const { data: insertedCust } = await supabase
+            .from('customers')
+            .insert(sanitizePayload('customers', {
+              user_id: userId,
+              name: custName,
+              total_due: amount,
+              created_at: nowIso,
+              updated_at: nowIso,
+            }))
+            .select('id')
+            .single();
+          customerId = insertedCust?.id || null;
+        }
+      }
+
+      const txPayload = sanitizePayload('transactions', {
+        user_id: userId,
+        type: isBaki ? 'baki' : 'sale',
+        item_name: itemName,
+        quantity: qty,
+        unit,
+        unit_price: unitPrice,
+        amount,
+        profit,
+        payment_method: isBaki ? 'Baki' : 'Cash',
+        category: isBaki ? 'Baki Ledger' : 'Daily Sales',
+        status: 'Verified',
+        customer_id: customerId,
+        customer_name: custName || (isBaki ? 'Credit Customer' : 'Walk-in Customer'),
+        note: 'Imported from Sales Sheet photo',
+        created_at: nowIso,
+      });
+      await supabase.from('transactions').insert(txPayload);
+      importedCount += 1;
+    }
+  }
+
+  const freshState = await fetchDokanState(userId);
+  return { state: freshState, importedCount };
 }

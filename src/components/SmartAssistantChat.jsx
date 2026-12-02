@@ -19,10 +19,11 @@ import {
   Globe
 } from 'lucide-react';
 import { sendAssistantChat, formatTaka } from '../services/dokanApi';
+import CartItemsEditor from './CartItemsEditor';
 
 const MODELS = [
   {
-    id: 'gemini-2.5-flash-lite',
+    id: 'gemini-3.5-flash-lite',
     name: 'Gemini Flash-Lite',
     provider: 'google',
     badge: 'GOOGLE',
@@ -175,21 +176,72 @@ function MarkdownMessage({ content = '' }) {
 }
 
 // Inline HITL Action Confirmation Card inside Assistant Message
-function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving }) {
-  const [draft, setDraft] = useState(() => ({
-    type: action?.type || 'sale',
-    item_name: action?.item_name || '',
-    matchedItemId: action?.matchedItemId || null,
-    quantity: action?.quantity ?? '',
-    unit: action?.unit || 'kg',
-    amount: action?.amount ?? 0,
-    payment_method: action?.payment_method || 'Cash',
-    customer_name: action?.customer_name || '',
-    matchedCustomerId: action?.matchedCustomerId || null,
-    note: action?.note || '',
-  }));
+function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving, inventoryList = [] }) {
+  const [draft, setDraft] = useState(() => {
+    const initialType = action?.type || 'sale';
+    const rawItems = Array.isArray(action?.items) && action.items.length > 0
+      ? action.items
+      : [{
+          matchedItemId: action?.matchedItemId || null,
+          item_name: action?.item_name || '',
+          quantity: action?.quantity ?? 1,
+          unit: action?.unit || 'pcs',
+          buy_price: action?.buy_price ?? action?.buyPrice ?? 0,
+          sell_price: action?.sell_price ?? action?.sellPrice ?? 0,
+          unit_price: action?.quantity > 0 && action?.amount > 0 ? Math.round((action.amount / action.quantity) * 100) / 100 : (action?.amount || 0),
+          line_total: action?.amount ?? 0,
+        }];
+
+    const initialItems = rawItems.map((it) => {
+      const q = Number(it.quantity) || 1;
+      const up = Number(it.unit_price ?? it.unitPrice) || 0;
+      const bp = Number(it.buy_price ?? it.buyPrice ?? (initialType === 'restock' ? up : 0)) || 0;
+      const sp = Number(it.sell_price ?? it.sellPrice ?? (initialType === 'sale' ? up : 0)) || 0;
+      const lt = initialType === 'restock' && bp > 0
+        ? Math.round(q * bp)
+        : (Number(it.line_total ?? it.lineTotal) || 0);
+      return {
+        ...it,
+        quantity: q,
+        unit: it.unit || 'pcs',
+        buy_price: bp,
+        sell_price: sp,
+        unit_price: up || (initialType === 'restock' ? bp : sp),
+        line_total: lt,
+      };
+    });
+
+    const itemsSum = initialItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0);
+    const totalAmt = itemsSum > 0 ? itemsSum : Number(action?.total_amount ?? action?.amount ?? 0);
+    const paidAmt = initialType === 'restock' || initialType === 'expense'
+      ? totalAmt
+      : Number(action?.paid_amount ?? (initialType === 'baki_add' ? 0 : totalAmt));
+    const dueAmt = initialType === 'restock' || initialType === 'expense' ? 0 : Math.max(0, totalAmt - paidAmt);
+
+    return {
+      type: action?.type || 'sale',
+      items: initialItems,
+      item_name: action?.item_name || initialItems[0]?.item_name || '',
+      matchedItemId: action?.matchedItemId || initialItems[0]?.matchedItemId || null,
+      quantity: action?.quantity ?? initialItems[0]?.quantity ?? '',
+      unit: action?.unit || initialItems[0]?.unit || 'pcs',
+      amount: totalAmt,
+      total_amount: totalAmt,
+      paid_amount: paidAmt,
+      due_amount: dueAmt,
+      payment_method: action?.payment_method || 'Cash',
+      customer_name: action?.customer_name || '',
+      matchedCustomerId: action?.matchedCustomerId || null,
+      supplier: action?.supplier || '',
+      logPurchaseExpense: action?.type === 'restock' ? totalAmt > 0 : true,
+      note: action?.note || '',
+    };
+  });
 
   const isLocked = status === 'saved' || status === 'cancelled' || isSaving;
+  const isRestockOrExpense = draft.type === 'restock' || draft.type === 'expense';
+  const dueAmount = isRestockOrExpense ? 0 : Math.max(0, (Number(draft.total_amount) || 0) - (Number(draft.paid_amount) || 0));
+  const missingRequiredCustomer = !isRestockOrExpense && dueAmount > 0 && (!draft.customer_name || !draft.customer_name.trim() || draft.customer_name.toLowerCase() === 'walk-in customer');
 
   const typeLabels = {
     sale: 'Sale',
@@ -197,6 +249,22 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving 
     baki_add: 'Add Baki',
     baki_payment: 'Baki Payment',
     restock: 'Restock',
+  };
+
+  const handleItemsChange = (nextItems) => {
+    const nextTotal = nextItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0);
+    setDraft(prev => {
+      const nextPaid = prev.type === 'baki_add' ? 0 : Math.min(nextTotal, prev.paid_amount === prev.total_amount ? nextTotal : prev.paid_amount);
+      return {
+        ...prev,
+        items: nextItems,
+        item_name: nextItems.map(i => i.item_name).filter(Boolean).join(', '),
+        amount: nextTotal,
+        total_amount: nextTotal,
+        paid_amount: nextPaid,
+        due_amount: Math.max(0, nextTotal - nextPaid),
+      };
+    });
   };
 
   return (
@@ -209,9 +277,24 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving 
     }`}>
       <div className="flex items-center justify-between border-b border-slate-100 pb-2">
         <div className="flex items-center gap-2">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200">
-            {typeLabels[draft.type] || draft.type}
-          </span>
+          <select
+            disabled={isLocked}
+            value={draft.type}
+            onChange={(e) => {
+              const nextType = e.target.value;
+              setDraft(prev => ({
+                ...prev,
+                type: nextType,
+                paid_amount: nextType === 'baki_add' ? 0 : prev.total_amount,
+                due_amount: nextType === 'baki_add' ? prev.total_amount : 0,
+              }));
+            }}
+            className="text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-200 focus:outline-none"
+          >
+            {Object.entries(typeLabels).map(([k, lbl]) => (
+              <option key={k} value={k}>{lbl}</option>
+            ))}
+          </select>
           <span className="text-xs font-bold text-slate-800">Action Preview</span>
         </div>
 
@@ -229,96 +312,36 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving 
         )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        <div className="col-span-2">
-          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Item / Description</label>
-          <input
-            type="text"
-            disabled={isLocked}
-            value={draft.item_name}
-            onChange={(e) => setDraft({ ...draft, item_name: e.target.value })}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-slate-800 font-medium disabled:opacity-70"
-          />
-        </div>
-
-        <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Amount (৳)</label>
-          <input
-            type="number"
-            min="0"
-            disabled={isLocked}
-            value={draft.amount}
-            onChange={(e) => setDraft({ ...draft, amount: Number(e.target.value) || 0 })}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-slate-900 font-bold disabled:opacity-70"
-          />
-        </div>
-
-        <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Qty & Unit</label>
-          <div className="flex gap-1">
-            <input
-              type="number"
-              min="0"
-              step="any"
-              disabled={isLocked}
-              placeholder="-"
-              value={draft.quantity}
-              onChange={(e) => setDraft({ ...draft, quantity: e.target.value })}
-              className="w-14 px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-slate-800 disabled:opacity-70"
-            />
-            <input
-              type="text"
-              disabled={isLocked}
-              value={draft.unit}
-              onChange={(e) => setDraft({ ...draft, unit: e.target.value })}
-              className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-slate-600 disabled:opacity-70"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Type</label>
-          <select
-            disabled={isLocked}
-            value={draft.type}
-            onChange={(e) => setDraft({ ...draft, type: e.target.value })}
-            className="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-slate-800 disabled:opacity-70"
-          >
-            <option value="sale">Sale</option>
-            <option value="expense">Expense</option>
-            <option value="baki_add">Add Baki</option>
-            <option value="baki_payment">Baki Payment</option>
-            <option value="restock">Restock</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Customer</label>
-          <input
-            type="text"
-            disabled={isLocked}
-            placeholder="Walk-in"
-            value={draft.customer_name}
-            onChange={(e) => setDraft({ ...draft, customer_name: e.target.value })}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-slate-800 disabled:opacity-70"
-          />
-        </div>
-
-        <div className="col-span-2">
-          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Payment Method</label>
-          <select
-            disabled={isLocked}
-            value={draft.payment_method}
-            onChange={(e) => setDraft({ ...draft, payment_method: e.target.value })}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/60 text-slate-800 disabled:opacity-70"
-          >
-            <option value="Cash">Cash</option>
-            <option value="Baki / Credit">Baki / Credit</option>
-            <option value="bKash">bKash</option>
-            <option value="Nagad">Nagad</option>
-          </select>
-        </div>
-      </div>
+      <CartItemsEditor
+        type={draft.type}
+        items={draft.items}
+        onItemsChange={handleItemsChange}
+        totalAmount={draft.total_amount}
+        paidAmount={draft.paid_amount}
+        onPaidChange={(paid) => setDraft(prev => ({
+          ...prev,
+          paid_amount: paid,
+          due_amount: Math.max(0, (Number(prev.total_amount) || 0) - paid),
+        }))}
+        onTotalChange={(tot) => setDraft(prev => ({
+          ...prev,
+          amount: tot,
+          total_amount: tot,
+          paid_amount: tot,
+          due_amount: 0,
+        }))}
+        paymentMethod={draft.payment_method}
+        onPaymentMethodChange={(pm) => setDraft(prev => ({ ...prev, payment_method: pm }))}
+        customerName={draft.customer_name}
+        onCustomerNameChange={(cn) => setDraft(prev => ({ ...prev, customer_name: cn, matchedCustomerId: null }))}
+        supplier={draft.supplier}
+        onSupplierChange={(sup) => setDraft(prev => ({ ...prev, supplier: sup }))}
+        logPurchaseExpense={draft.logPurchaseExpense}
+        onLogPurchaseExpenseChange={(val) => setDraft(prev => ({ ...prev, logPurchaseExpense: val }))}
+        disabled={isLocked}
+        showItems={draft.type !== 'baki_payment' && draft.type !== 'expense'}
+        inventoryList={inventoryList}
+      />
 
       {status === 'pending' && (
         <div className="flex items-center justify-end gap-2 pt-1">
@@ -333,8 +356,8 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving 
           </button>
           <button
             type="button"
-            disabled={isSaving}
-            onClick={() => onConfirm(draft)}
+            disabled={isSaving || missingRequiredCustomer}
+            onClick={() => onConfirm({ ...draft, due_amount: dueAmount })}
             className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white text-xs font-bold shadow-xs transition"
           >
             {isSaving ? (
@@ -342,7 +365,11 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving 
             ) : (
               <Check className="w-3.5 h-3.5" />
             )}
-            <span>Confirm & Save</span>
+            <span>
+              {draft.type === 'restock'
+                ? 'Confirm & Add to Inventory'
+                : `Confirm & Save (${formatTaka(draft.total_amount)})`}
+            </span>
           </button>
         </div>
       )}
@@ -367,7 +394,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   // Model Selector state (Default: Gemini Flash-Lite)
-  const [selectedModelId, setSelectedModelId] = useState('gemini-2.5-flash-lite');
+  const [selectedModelId, setSelectedModelId] = useState('gemini-3.5-flash-lite');
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
 
   // Composer & Voice state
@@ -545,19 +572,35 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const handleConfirmAction = async (msgId, editedAction) => {
     setSavingMsgId(msgId);
     const normalizedType = String(editedAction.type || 'sale').trim().toLowerCase();
+    const totalAmt = Number(editedAction.total_amount ?? editedAction.amount) || 0;
+    const paidAmt = Number(editedAction.paid_amount) || 0;
+    const dueAmt = Math.max(0, totalAmt - paidAmt);
+    const items = Array.isArray(editedAction.items) ? editedAction.items : [];
+    const summaryTitle = items.length > 0
+      ? items.map(it => `${it.item_name} (${it.quantity} ${it.unit})`).join(', ')
+      : (editedAction.note || editedAction.item_name || normalizedType);
+
     try {
       await onExecuteAction({
         type: normalizedType,
-        title: editedAction.note || `${normalizedType}: ${editedAction.item_name || ''}`.trim(),
-        amount: Number(editedAction.amount) || 0,
-        quantity: editedAction.quantity !== '' && editedAction.quantity !== null ? Number(editedAction.quantity) : null,
-        unit: editedAction.unit || 'kg',
-        itemName: editedAction.item_name,
-        matchedItem: editedAction.item_name,
-        matchedInventoryId: editedAction.matchedItemId || null,
+        title: summaryTitle,
+        amount: totalAmt,
+        total_amount: totalAmt,
+        paid_amount: paidAmt,
+        due_amount: dueAmt,
+        items,
+        quantity: items[0]?.quantity ?? null,
+        unit: items[0]?.unit || 'pcs',
+        itemName: items[0]?.item_name || editedAction.item_name,
+        matchedItem: items[0]?.item_name || editedAction.item_name,
+        matchedInventoryId: items[0]?.matchedItemId || editedAction.matchedItemId || null,
         customerName: editedAction.customer_name || (normalizedType === 'expense' ? 'Operating Expense' : 'Walk-in Customer'),
         matchedCustomerId: editedAction.matchedCustomerId || null,
-        paymentMethod: editedAction.payment_method || 'Cash',
+        supplier: editedAction.supplier || '',
+        logPurchaseExpense: editedAction.logPurchaseExpense !== false,
+        paymentMethod: normalizedType === 'restock' || normalizedType === 'expense'
+          ? (editedAction.payment_method === 'Split' || editedAction.payment_method === 'Baki' ? 'Cash' : (editedAction.payment_method || 'Cash'))
+          : (paidAmt > 0 && dueAmt > 0 ? 'Split' : (dueAmt > 0 && paidAmt === 0 ? 'Baki' : (editedAction.payment_method || 'Cash'))),
       });
 
       const updated = sessions.map(s =>
@@ -876,6 +919,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                               action={msg.proposedAction}
                               status={msg.actionStatus || 'pending'}
                               isSaving={savingMsgId === msg.id}
+                              inventoryList={state?.inventory || []}
                               onConfirm={(edited) => handleConfirmAction(msg.id, edited)}
                               onCancel={() => handleCancelAction(msg.id)}
                             />

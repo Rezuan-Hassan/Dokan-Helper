@@ -14,6 +14,7 @@ import {
   CheckCheck
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
+import CartItemsEditor from './CartItemsEditor';
 
 export default function HitlConfirmationModal({ 
   isOpen, 
@@ -29,10 +30,16 @@ export default function HitlConfirmationModal({
     type: 'sale',
     title: '',
     amount: 0,
+    total_amount: 0,
+    paid_amount: 0,
+    due_amount: 0,
+    items: [],
     quantity: '',
     unit: 'kg',
     customerName: '',
     matchedCustomerId: null,
+    supplier: '',
+    logPurchaseExpense: true,
     paymentMethod: 'Cash',
     matchedInventoryId: '',
     category: 'General'
@@ -42,17 +49,61 @@ export default function HitlConfirmationModal({
     if (parsedResult?.parsed) {
       const p = parsedResult.parsed;
       const initialType = p.type === 'baki' ? 'baki_add' : (p.type || 'sale');
-      
+      const rawItems = Array.isArray(p.items) && p.items.length > 0
+        ? p.items
+        : [{
+            matchedItemId: p.matchedInventoryId || null,
+            item_name: p.matchedItem || p.title || '',
+            quantity: p.quantity ?? 1,
+            unit: p.unit || (p.matchedInventoryId ? (inventoryList.find(i => i.id === p.matchedInventoryId)?.unit || 'pcs') : 'kg'),
+            buy_price: p.buy_price ?? p.buyPrice ?? 0,
+            sell_price: p.sell_price ?? p.sellPrice ?? 0,
+            unit_price: p.quantity > 0 && Number(p.total_amount ?? p.amount ?? 0) > 0 ? Math.round((Number(p.total_amount ?? p.amount ?? 0) / p.quantity) * 100) / 100 : Number(p.total_amount ?? p.amount ?? 0),
+            line_total: Number(p.total_amount ?? p.amount ?? 0),
+          }];
+
+      const initialItems = rawItems.map((it) => {
+        const q = Number(it.quantity) || 1;
+        const up = Number(it.unit_price ?? it.unitPrice) || 0;
+        const bp = Number(it.buy_price ?? it.buyPrice ?? (initialType === 'restock' ? up : 0)) || 0;
+        const sp = Number(it.sell_price ?? it.sellPrice ?? (initialType === 'sale' ? up : 0)) || 0;
+        const lt = initialType === 'restock' && bp > 0
+          ? Math.round(q * bp)
+          : (Number(it.line_total ?? it.lineTotal) || 0);
+        return {
+          ...it,
+          quantity: q,
+          unit: it.unit || 'kg',
+          buy_price: bp,
+          sell_price: sp,
+          unit_price: up || (initialType === 'restock' ? bp : sp),
+          line_total: lt,
+        };
+      });
+
+      const itemsSum = initialItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0);
+      const totalAmt = itemsSum > 0 ? itemsSum : Number(p.total_amount ?? p.amount ?? 0);
+      const paidAmt = initialType === 'restock' || initialType === 'expense'
+        ? totalAmt
+        : Number(p.paid_amount ?? (initialType === 'baki_add' ? 0 : totalAmt));
+      const dueAmt = initialType === 'restock' || initialType === 'expense' ? 0 : Math.max(0, totalAmt - paidAmt);
+
       setFormData({
         type: initialType,
         title: p.title || '',
-        amount: p.amount || 0,
-        quantity: p.quantity !== null && p.quantity !== undefined ? p.quantity : '',
-        unit: p.unit || (p.matchedInventoryId ? (inventoryList.find(i => i.id === p.matchedInventoryId)?.unit || 'pcs') : 'kg'),
+        amount: totalAmt,
+        total_amount: totalAmt,
+        paid_amount: paidAmt,
+        due_amount: dueAmt,
+        items: initialItems,
+        quantity: p.quantity !== null && p.quantity !== undefined ? p.quantity : (initialItems[0]?.quantity ?? ''),
+        unit: p.unit || initialItems[0]?.unit || 'kg',
         customerName: p.customerName || (initialType === 'expense' ? 'Operating Expense' : 'Walk-in Customer'),
         matchedCustomerId: p.matchedCustomerId || null,
-        paymentMethod: initialType === 'baki_add' ? 'Baki / Credit' : 'Cash',
-        matchedInventoryId: p.matchedInventoryId || '',
+        supplier: p.supplier || '',
+        logPurchaseExpense: initialType === 'restock' ? totalAmt > 0 : true,
+        paymentMethod: p.paymentMethod || (initialType === 'baki_add' ? 'Baki' : 'Cash'),
+        matchedInventoryId: p.matchedInventoryId || initialItems[0]?.matchedItemId || '',
         category: p.category || 'General'
       });
     }
@@ -63,9 +114,13 @@ export default function HitlConfirmationModal({
       const updated = { ...prev, [field]: value };
       if (field === 'type') {
         if (value === 'baki_add') {
-          updated.paymentMethod = 'Baki / Credit';
+          updated.paymentMethod = 'Baki';
+          updated.paid_amount = 0;
+          updated.due_amount = updated.total_amount;
         } else if (value === 'baki_payment' || value === 'sale') {
           updated.paymentMethod = 'Cash';
+          updated.paid_amount = updated.total_amount;
+          updated.due_amount = 0;
         }
       }
       return updated;
@@ -74,10 +129,20 @@ export default function HitlConfirmationModal({
 
   const handleSave = (e) => {
     e.preventDefault();
+    const totalAmt = Number(formData.total_amount ?? formData.amount) || 0;
+    const paidAmt = Math.max(0, Math.min(totalAmt, Number(formData.paid_amount) || 0));
+    const dueAmt = Math.max(0, totalAmt - paidAmt);
     onConfirm({
       ...formData,
-      amount: Number(formData.amount) || 0,
-      quantity: formData.quantity ? Number(formData.quantity) : null
+      amount: totalAmt,
+      total_amount: totalAmt,
+      paid_amount: paidAmt,
+      due_amount: dueAmt,
+      quantity: formData.items[0]?.quantity ?? (formData.quantity ? Number(formData.quantity) : null),
+      unit: formData.items[0]?.unit || formData.unit,
+      matchedInventoryId: formData.items[0]?.matchedItemId || formData.matchedInventoryId || null,
+      matchedItem: formData.items[0]?.item_name || formData.title,
+      paymentMethod: paidAmt > 0 && dueAmt > 0 ? 'Split' : (dueAmt > 0 && paidAmt === 0 ? 'Baki' : formData.paymentMethod),
     });
   };
 
@@ -162,60 +227,22 @@ export default function HitlConfirmationModal({
             </div>
           </div>
 
-          {/* Description & Amount */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Description / Memo
-              </label>
-              <input
-                type="text"
-                value={formData.title}
-                onChange={(e) => handleChange('title', e.target.value)}
-                required
-                className="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 focus:border-brand-500 focus:outline-none bg-white"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Amount (৳)
-              </label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-xs">৳</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={formData.amount}
-                  onChange={(e) => handleChange('amount', e.target.value)}
-                  required
-                  className="w-full pl-7 pr-3 py-2 rounded-xl text-xs font-bold text-slate-800 border border-slate-200 focus:border-brand-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Customer / Vendor
-              </label>
-              <div className="relative">
-                <User className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={formData.customerName}
-                  onChange={(e) => {
-                    handleChange('customerName', e.target.value);
-                    handleChange('matchedCustomerId', null);
-                  }}
-                  className="w-full pl-8 pr-3 py-2 rounded-xl text-xs border border-slate-200 focus:border-brand-500 focus:outline-none"
-                />
-              </div>
-            </div>
+          {/* Description / Memo */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Description / Memo
+            </label>
+            <input
+              type="text"
+              value={formData.title}
+              onChange={(e) => handleChange('title', e.target.value)}
+              required
+              className="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 focus:border-brand-500 focus:outline-none bg-white"
+            />
           </div>
 
           {/* Customer Match Indicator */}
-          {matchedCustomerObj && (
+          {matchedCustomerObj && formData.type !== 'restock' && formData.type !== 'expense' && (
             <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/70 p-2.5 rounded-xl flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <CheckCheck className="w-4 h-4 text-amber-600 flex-shrink-0" />
@@ -229,95 +256,52 @@ export default function HitlConfirmationModal({
             </div>
           )}
 
-          {/* Inventory Link Section */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1 flex items-center gap-1">
-                <Package className="w-3.5 h-3.5 text-brand-600" />
-                Link Inventory
-              </label>
-              <select
-                value={formData.matchedInventoryId || ''}
-                onChange={(e) => {
-                  const selectedId = e.target.value;
-                  const item = inventoryList.find(i => i.id === selectedId);
-                  handleChange('matchedInventoryId', selectedId || null);
-                  if (item) handleChange('unit', item.unit);
-                }}
-                className="w-full px-2.5 py-1.5 rounded-xl text-xs border border-slate-200 bg-white focus:outline-none"
-              >
-                <option value="">None (Don't alter stock)</option>
-                {inventoryList.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} ({item.stock} {item.unit} in stock)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Quantity & Unit
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  placeholder="Qty"
-                  value={formData.quantity}
-                  onChange={(e) => handleChange('quantity', e.target.value)}
-                  className="w-1/2 px-2.5 py-1.5 rounded-xl text-xs border border-slate-200 bg-white focus:outline-none"
-                />
-                <select
-                  value={formData.unit || 'kg'}
-                  onChange={(e) => handleChange('unit', e.target.value)}
-                  className="w-1/2 px-2.5 py-1.5 rounded-xl text-xs border border-slate-200 bg-white focus:outline-none"
-                >
-                  <option value="kg">kg</option>
-                  <option value="liters">liters</option>
-                  <option value="pcs">pcs</option>
-                  <option value="packs">packs</option>
-                </select>
-              </div>
-            </div>
-
-            {matchedItemObj && formData.quantity > 0 && (
-              <div className="md:col-span-2 text-[11px] text-brand-800 bg-brand-50 border border-brand-200/60 p-2 rounded-xl flex items-center gap-1.5">
-                <FileCheck className="w-3.5 h-3.5 text-brand-600 flex-shrink-0" />
-                <span>
-                  {formData.type === 'restock' ? (
-                    <>Will add <strong>{formData.quantity} {formData.unit}</strong> to <strong>{matchedItemObj.name}</strong> (New: {matchedItemObj.stock + Number(formData.quantity)} {formData.unit}).</>
-                  ) : (
-                    <>Will deduct <strong>{formData.quantity} {formData.unit}</strong> from <strong>{matchedItemObj.name}</strong> (Remaining: {Math.max(0, matchedItemObj.stock - Number(formData.quantity))} {formData.unit}).</>
-                  )}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Payment Method */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Payment Method
-            </label>
-            <div className="grid grid-cols-4 gap-2">
-              {['Cash', 'bKash', 'Nagad', 'Baki / Credit'].map((method) => (
-                <button
-                  key={method}
-                  type="button"
-                  onClick={() => handleChange('paymentMethod', method)}
-                  className={`py-1.5 px-2 text-xs font-medium rounded-xl border text-center transition ${
-                    formData.paymentMethod === method
-                      ? 'bg-slate-800 text-white border-slate-900 shadow-xs'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  {method}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* Multi-Item Cart + Live Payment Split Bar */}
+          <CartItemsEditor
+            type={formData.type}
+            items={formData.items}
+            onItemsChange={(nextItems) => {
+              const nextTotal = nextItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0);
+              setFormData(prev => {
+                const nextPaid = prev.type === 'baki_add' ? 0 : Math.min(nextTotal, prev.paid_amount === prev.total_amount ? nextTotal : prev.paid_amount);
+                return {
+                  ...prev,
+                  items: nextItems,
+                  amount: nextTotal,
+                  total_amount: nextTotal,
+                  paid_amount: nextPaid,
+                  due_amount: prev.type === 'restock' || prev.type === 'expense' ? 0 : Math.max(0, nextTotal - nextPaid),
+                };
+              });
+            }}
+            totalAmount={formData.total_amount}
+            paidAmount={formData.paid_amount}
+            onPaidChange={(paid) => setFormData(prev => ({
+              ...prev,
+              paid_amount: paid,
+              due_amount: Math.max(0, (Number(prev.total_amount) || 0) - paid),
+            }))}
+            onTotalChange={(tot) => setFormData(prev => ({
+              ...prev,
+              amount: tot,
+              total_amount: tot,
+              paid_amount: tot,
+              due_amount: 0,
+            }))}
+            paymentMethod={formData.paymentMethod}
+            onPaymentMethodChange={(pm) => handleChange('paymentMethod', pm)}
+            customerName={formData.customerName}
+            onCustomerNameChange={(cn) => {
+              handleChange('customerName', cn);
+              handleChange('matchedCustomerId', null);
+            }}
+            supplier={formData.supplier}
+            onSupplierChange={(sup) => handleChange('supplier', sup)}
+            logPurchaseExpense={formData.logPurchaseExpense}
+            onLogPurchaseExpenseChange={(val) => handleChange('logPurchaseExpense', val)}
+            showItems={formData.type !== 'baki_payment' && formData.type !== 'expense'}
+            inventoryList={inventoryList}
+          />
 
           {/* Actions */}
           <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
@@ -333,7 +317,11 @@ export default function HitlConfirmationModal({
               className="px-5 py-2 rounded-xl text-xs font-bold bg-brand-500 hover:bg-brand-600 text-white shadow-sm shadow-brand-500/25 flex items-center gap-1.5 transition active:scale-95"
             >
               <CheckCircle className="w-3.5 h-3.5" />
-              <span>Confirm & Save ({formatTaka(formData.amount)})</span>
+              <span>
+                {formData.type === 'restock'
+                  ? 'Confirm & Add to Inventory'
+                  : `Confirm & Save (${formatTaka(formData.amount)})`}
+              </span>
             </button>
           </div>
         </form>

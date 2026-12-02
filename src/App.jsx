@@ -3,7 +3,7 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import CommandBar from './components/CommandBar';
 import HitlConfirmationModal from './components/HitlConfirmationModal';
-import ReceiptScanModal from './components/ReceiptScanModal';
+import BulkPhotoImporter from './components/BulkPhotoImporter';
 import DashboardView from './components/DashboardView';
 import InventoryView from './components/InventoryView';
 import BakiView from './components/BakiView';
@@ -22,6 +22,7 @@ import {
   parseVoiceOrTextCommand,
   scanReceiptWithGemini,
   confirmTransaction,
+  importBulkRows,
   markBakiPaid,
   updateInventoryStock,
   addInventoryItem,
@@ -49,9 +50,9 @@ export default function App() {
   const [parsedHitlData, setParsedHitlData] = useState(null);
   const [isHitlModalOpen, setIsHitlModalOpen] = useState(false);
 
-  // Receipt Scan Modal
-  const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
-  const [receiptPreset, setReceiptPreset] = useState('wholesale_memo');
+  // Bulk Photo Importer Modal
+  const [isBulkImporterOpen, setIsBulkImporterOpen] = useState(false);
+  const [bulkImporterMode, setBulkImporterMode] = useState('auto');
 
   const handleTabChange = (tabId) => {
     setCurrentTab(tabId);
@@ -186,14 +187,16 @@ export default function App() {
     }
   };
 
-  const handleTriggerReceiptScan = (preset = 'wholesale_memo') => {
-    setReceiptPreset(preset);
-    setIsReceiptModalOpen(true);
+  const handleTriggerReceiptScan = (mode = 'auto') => {
+    setBulkImporterMode(mode || 'auto');
+    setIsBulkImporterOpen(true);
   };
 
-  const handleReceiptProcessed = (ocrResult) => {
-    setParsedHitlData(ocrResult);
-    setIsHitlModalOpen(true);
+  const handleApproveBulkImport = async ({ mode, rows, logRestockExpense }) => {
+    const res = await importBulkRows({ mode, rows, logRestockExpense }, state, user?.id);
+    setState({ ...res.state });
+    setSyncStatus('synced');
+    showToast(`Imported ${res.importedCount} row(s) to Supabase`, 'success');
   };
 
   const handleConfirmHitl = async (finalTxData) => {
@@ -371,6 +374,7 @@ export default function App() {
                   state={state}
                   onUpdateStock={handleUpdateStock}
                   onAddItem={handleAddInventoryItem}
+                  onOpenBulkImporter={handleTriggerReceiptScan}
                 />
               )}
 
@@ -380,6 +384,7 @@ export default function App() {
                   onMarkPaid={handleMarkPaid}
                   onAddNewBaki={handleAddNewBaki}
                   onSendSms={handleSendSms}
+                  onOpenBulkImporter={handleTriggerReceiptScan}
                 />
               )}
 
@@ -409,12 +414,14 @@ export default function App() {
         bakiList={state.customersBaki}
       />
 
-      {/* Receipt Scan Modal */}
-      <ReceiptScanModal
-        isOpen={isReceiptModalOpen}
-        onClose={() => setIsReceiptModalOpen(false)}
-        onReceiptProcessed={handleReceiptProcessed}
-        presetType={receiptPreset}
+      {/* Bulk Photo Importer Modal */}
+      <BulkPhotoImporter
+        isOpen={isBulkImporterOpen}
+        initialMode={bulkImporterMode}
+        existingItems={(state.inventory || []).map((i) => i.name).filter(Boolean)}
+        existingCustomers={(state.customersBaki || []).map((c) => c.customerName).filter(Boolean)}
+        onClose={() => setIsBulkImporterOpen(false)}
+        onApproveImport={handleApproveBulkImport}
       />
 
       {/* Toast Notification */}

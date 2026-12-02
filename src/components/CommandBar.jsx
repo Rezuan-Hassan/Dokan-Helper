@@ -320,12 +320,12 @@ export default function CommandBar({
             )}
           </button>
 
-          {/* Upload Real Receipt Image Button */}
+          {/* Bulk Photo Importer Button */}
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Upload real receipt image (JPG/PNG)"
-            className="p-3 rounded-2xl bg-slate-100 hover:bg-amber-50 text-slate-600 hover:text-amber-700 border border-slate-200 transition flex items-center justify-center"
+            onClick={() => onTriggerReceiptScan && onTriggerReceiptScan('auto')}
+            title="Scan Old Baki Khata, Wholesale Memo, or Sales Sheet"
+            className="p-3 rounded-2xl bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200 transition flex items-center justify-center"
           >
             <Upload className="w-4 h-4" />
           </button>
@@ -397,14 +397,7 @@ export default function CommandBar({
             </button>
           ))}
 
-          <button
-            type="button"
-            onClick={() => onTriggerReceiptScan('wholesale_memo')}
-            className="flex items-center gap-1 text-xs font-medium bg-amber-50 hover:bg-amber-100/70 border border-amber-200 text-amber-800 px-2.5 py-1 rounded-xl transition active:scale-95"
-          >
-            <FileText className="w-3 h-3" />
-            <span>Sample Memo</span>
-          </button>
+
         </div>
       </div>
     </div>
