@@ -23,6 +23,18 @@ export default function Toast({ toast, onClose }) {
         <div className="text-sm font-medium flex-1">
           {toast.message}
         </div>
+        {toast.actionLabel && toast.onAction && (
+          <button
+            type="button"
+            onClick={() => {
+              toast.onAction();
+              onClose();
+            }}
+            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap transition shadow-xs"
+          >
+            {toast.actionLabel}
+          </button>
+        )}
         <button 
           onClick={onClose}
           className="p-1 rounded-lg hover:bg-black/5 transition text-slate-500 hover:text-slate-800"

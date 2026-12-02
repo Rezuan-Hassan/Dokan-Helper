@@ -1,6 +1,7 @@
 import React from 'react';
 import { Plus, X, AlertCircle } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
+import { isValidBdPhone } from '../utils/bakiRisk';
 
 export default function CartItemsEditor({
   type = 'sale',
@@ -14,6 +15,8 @@ export default function CartItemsEditor({
   onPaymentMethodChange,
   customerName = '',
   onCustomerNameChange,
+  customerPhone = '',
+  onCustomerPhoneChange,
   supplier = '',
   onSupplierChange,
   logPurchaseExpense = true,
@@ -33,7 +36,8 @@ export default function CartItemsEditor({
   const needsCustomer =
     isSaleOrBaki &&
     dueAmount > 0 &&
-    (!customerName || customerName.trim() === '' || customerName.toLowerCase() === 'walk-in customer');
+    (!customerName || customerName.trim() === '' || customerName.trim().toLowerCase() === 'walk-in customer');
+  const needsPhone = isSaleOrBaki && dueAmount > 0 && !isValidBdPhone(customerPhone);
 
   const handleItemField = (idx, field, val) => {
     const next = items.map((item, i) => {
@@ -378,23 +382,25 @@ export default function CartItemsEditor({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Paid Via</label>
-              <select
-                disabled={disabled}
-                value={paymentMethod === 'Split' || paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' ? 'Cash' : paymentMethod}
-                onChange={(e) => onPaymentMethodChange(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium disabled:opacity-70"
-              >
-                <option value="Cash">Cash</option>
-                <option value="bKash">bKash</option>
-                <option value="Nagad">Nagad</option>
-              </select>
-            </div>
+            {dueAmount === 0 && (
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Paid Via</label>
+                <select
+                  disabled={disabled}
+                  value={paymentMethod === 'Split' || paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' ? 'Cash' : paymentMethod}
+                  onChange={(e) => onPaymentMethodChange(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium disabled:opacity-70"
+                >
+                  <option value="Cash">Cash</option>
+                  <option value="bKash">bKash</option>
+                  <option value="Nagad">Nagad</option>
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
-                Customer Name {dueAmount > 0 && <span className="text-coral-600">*</span>}
+                Customer Name {dueAmount > 0 && <span className="text-rose-600">*</span>}
               </label>
               <input
                 type="text"
@@ -404,16 +410,37 @@ export default function CartItemsEditor({
                 value={customerName}
                 onChange={(e) => onCustomerNameChange(e.target.value)}
                 className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
-                  needsCustomer ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200'
+                  needsCustomer ? 'border-rose-400 ring-1 ring-rose-200' : 'border-slate-200'
                 }`}
               />
             </div>
+
+            {dueAmount > 0 && (
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
+                  WhatsApp Number <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="tel"
+                  disabled={disabled}
+                  required
+                  placeholder="01XXXXXXXXX"
+                  value={customerPhone}
+                  onChange={(e) => onCustomerPhoneChange && onCustomerPhoneChange(e.target.value)}
+                  className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
+                    needsPhone ? 'border-rose-400 ring-1 ring-rose-200' : 'border-slate-200'
+                  }`}
+                />
+              </div>
+            )}
           </div>
 
-          {needsCustomer && (
-            <div className="flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
-              <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span>Please enter a Customer Name to record {formatTaka(dueAmount)} Baki.</span>
+          {(needsCustomer || needsPhone) && (
+            <div className="flex items-center gap-1.5 text-[11px] text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-xl">
+              <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span>
+                Please enter Customer Name and a valid WhatsApp number (01XXXXXXXXX) to record {formatTaka(dueAmount)} Baki.
+              </span>
             </div>
           )}
         </div>

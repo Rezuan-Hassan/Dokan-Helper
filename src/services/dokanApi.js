@@ -11,6 +11,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { hybridRetrieve } from '../utils/hybridRetrieval';
 import { convertToBaseUnit } from '../utils/unitConverter';
+import { normalizeBdPhone } from '../utils/bakiRisk';
 
 // -------------------------------------------------------------
 // STRICT SUPABASE SCHEMA WHITELIST & PAYLOAD SANITIZER
@@ -238,6 +239,8 @@ function mapCustomerRow(row) {
     address: row.address || '',
     totalDue,
     lastTransactionDate: dateSource ? new Date(dateSource).toISOString().split('T')[0] : '',
+    updatedAt: row.updated_at || null,
+    createdAt: row.created_at || null,
     itemsNote: row.notes || '',
     status: totalDue === 0 ? 'paid' : 'unpaid',
   };
@@ -277,6 +280,7 @@ function mapTransactionRow(row) {
     note: row.note || '',
     timestamp,
     dateKey,
+    createdAt: row.created_at || createdAt.toISOString(),
   };
 }
 
@@ -755,6 +759,7 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
             matchedItem: finalItemName || enriched.items[0]?.item_name || null,
             matchedInventoryId: finalItemId || enriched.items[0]?.matchedItemId || null,
             customerName: finalCustName || (actionType === 'expense' ? 'Operating Expense' : 'Walk-in Customer'),
+            customerPhone: d.customer_phone || '',
             matchedCustomerId: finalCustId,
             confidence: 99,
             reasoning: d.note || `Matched ${enriched.items.length} item(s)${finalCustId ? ` · Customer [${finalCustName}]` : ''}`
@@ -1087,6 +1092,7 @@ export async function confirmTransaction(txData, currentState, userId) {
     let customerId = null;
     const rawCustName = (txData.customerName || txData.customer_name || '').trim();
     const isNamedCustomer = rawCustName && rawCustName.toLowerCase() !== 'walk-in customer';
+    const normalizedPhone = normalizeBdPhone(txData.customerPhone || txData.customer_phone || txData.phone || '');
 
     if (dueAmount > 0 && isNamedCustomer) {
       const existingCust = await resolveCustomer();
@@ -1098,6 +1104,7 @@ export async function confirmTransaction(txData, currentState, userId) {
           .update(
             sanitizePayload('customers', {
               total_due: nextDue,
+              phone: normalizedPhone || existingCust.phone || null,
               notes: itemSummary || existingCust.itemsNote || 'Groceries',
               updated_at: nowIso,
             })
@@ -1112,7 +1119,7 @@ export async function confirmTransaction(txData, currentState, userId) {
             sanitizePayload('customers', {
               user_id: userId,
               name: rawCustName,
-              phone: txData.phone || null,
+              phone: normalizedPhone || null,
               address: txData.address || null,
               notes: itemSummary || 'Groceries',
               total_due: dueAmount,
@@ -1163,6 +1170,7 @@ export async function confirmTransaction(txData, currentState, userId) {
   return {
     success: true,
     state: freshState,
+    transaction: freshState?.transactions?.[0] || null,
     message,
   };
 }
@@ -1218,6 +1226,7 @@ export async function markBakiPaid(bakiId, currentState, userId) {
   return {
     success: true,
     state: freshState,
+    transaction: freshState?.transactions?.[0] || null,
     message: `${customer.customerName} cleared ${formatTaka(paidAmount)} due.`,
   };
 }
@@ -1234,6 +1243,26 @@ export async function updateInventoryStock(itemId, newStockCount, userId) {
       })
     )
     .eq('id', itemId)
+    .eq('user_id', userId);
+  if (error) throw error;
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
+  return freshState;
+}
+
+export async function updateCustomerPhone(customerId, phone, userId) {
+  if (!userId || !supabase) throw new Error('Authentication required.');
+  if (!customerId) throw new Error('Customer ID is required.');
+  const cleanPhone = normalizeBdPhone(phone);
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase
+    .from('customers')
+    .update(
+      sanitizePayload('customers', {
+        phone: cleanPhone || null,
+        updated_at: nowIso,
+      })
+    )
+    .eq('id', customerId)
     .eq('user_id', userId);
   if (error) throw error;
   const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });

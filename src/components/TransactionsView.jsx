@@ -8,11 +8,12 @@ import {
   TrendingDown, 
   BookOpen, 
   Calendar,
-  CreditCard
+  CreditCard,
+  FileText
 } from 'lucide-react';
 import { formatTaka, exportTransactionsCsv } from '../services/dokanApi';
 
-export default function TransactionsView({ state }) {
+export default function TransactionsView({ state, onViewCashMemo }) {
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
@@ -143,12 +144,13 @@ export default function TransactionsView({ state }) {
                 <th className="py-2.5 px-3">Customer / Vendor</th>
                 <th className="py-2.5 px-3">Payment</th>
                 <th className="py-2.5 px-3 text-right">Amount (৳)</th>
+                <th className="py-2.5 px-3 text-right">Memo</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {filteredList.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
+                  <td colSpan={7} className="py-10 text-center text-xs text-slate-400">
                     No transactions yet — tap the mic or type a sale to get started
                   </td>
                 </tr>
@@ -189,6 +191,21 @@ export default function TransactionsView({ state }) {
                     }`}>
                       {tx.type === 'expense' ? '-' : '+'}{formatTaka(tx.amount)}
                     </span>
+                  </td>
+                  <td className="py-3 px-3 text-right">
+                    {(tx.type === 'sale' || tx.type === 'baki' || tx.type === 'baki_payment') && onViewCashMemo ? (
+                      <button
+                        type="button"
+                        onClick={() => onViewCashMemo(tx)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold transition"
+                        title="Open Digital Cash Memo"
+                      >
+                        <FileText className="w-3 h-3" />
+                        <span>Memo</span>
+                      </button>
+                    ) : (
+                      <span className="text-slate-300 text-[11px]">—</span>
+                    )}
                   </td>
                 </tr>
                 ))

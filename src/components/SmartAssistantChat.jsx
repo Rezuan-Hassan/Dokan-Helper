@@ -16,9 +16,11 @@ import {
   Ban,
   Bot,
   User as UserIcon,
-  Globe
+  Globe,
+  AlertTriangle
 } from 'lucide-react';
 import { sendAssistantChat, formatTaka } from '../services/dokanApi';
+import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
 import CartItemsEditor from './CartItemsEditor';
 
 const MODELS = [
@@ -176,7 +178,7 @@ function MarkdownMessage({ content = '' }) {
 }
 
 // Inline HITL Action Confirmation Card inside Assistant Message
-function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving, inventoryList = [] }) {
+function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving, inventoryList = [], bakiList = [], transactions = [] }) {
   const [draft, setDraft] = useState(() => {
     const initialType = action?.type || 'sale';
     const rawItems = Array.isArray(action?.items) && action.items.length > 0
@@ -218,6 +220,13 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
       : Number(action?.paid_amount ?? (initialType === 'baki_add' ? 0 : totalAmt));
     const dueAmt = initialType === 'restock' || initialType === 'expense' ? 0 : Math.max(0, totalAmt - paidAmt);
 
+    const initialCustName = action?.customer_name || '';
+    const matchedCust = bakiList.find(
+      (c) =>
+        (action?.matchedCustomerId && c.id === action.matchedCustomerId) ||
+        (initialCustName && c.customerName && c.customerName.toLowerCase() === initialCustName.trim().toLowerCase())
+    );
+
     return {
       type: action?.type || 'sale',
       items: initialItems,
@@ -230,8 +239,9 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
       paid_amount: paidAmt,
       due_amount: dueAmt,
       payment_method: action?.payment_method || 'Cash',
-      customer_name: action?.customer_name || '',
-      matchedCustomerId: action?.matchedCustomerId || null,
+      customer_name: initialCustName,
+      customer_phone: action?.customer_phone || matchedCust?.phone || '',
+      matchedCustomerId: action?.matchedCustomerId || matchedCust?.id || null,
       supplier: action?.supplier || '',
       logPurchaseExpense: action?.type === 'restock' ? totalAmt > 0 : true,
       note: action?.note || '',
@@ -241,7 +251,23 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
   const isLocked = status === 'saved' || status === 'cancelled' || isSaving;
   const isRestockOrExpense = draft.type === 'restock' || draft.type === 'expense';
   const dueAmount = isRestockOrExpense ? 0 : Math.max(0, (Number(draft.total_amount) || 0) - (Number(draft.paid_amount) || 0));
-  const missingRequiredCustomer = !isRestockOrExpense && dueAmount > 0 && (!draft.customer_name || !draft.customer_name.trim() || draft.customer_name.toLowerCase() === 'walk-in customer');
+  const missingRequiredCustomer = !isRestockOrExpense && dueAmount > 0 && (!draft.customer_name || !draft.customer_name.trim() || draft.customer_name.trim().toLowerCase() === 'walk-in customer');
+  const missingRequiredBakiInfo = !isRestockOrExpense && dueAmount > 0 && (missingRequiredCustomer || !isValidBdPhone(draft.customer_phone));
+
+  const matchedCustomerObj = !isRestockOrExpense
+    ? bakiList.find(
+        (c) =>
+          (draft.matchedCustomerId && c.id === draft.matchedCustomerId) ||
+          (draft.customer_name && c.customerName.toLowerCase() === draft.customer_name.trim().toLowerCase())
+      )
+    : null;
+  const customerRisk = matchedCustomerObj ? calculateCustomerRisk(matchedCustomerObj, transactions) : null;
+  const showCreditWarning =
+    (draft.type === 'sale' || draft.type === 'baki_add' || draft.type === 'baki') &&
+    dueAmount > 0 &&
+    matchedCustomerObj &&
+    customerRisk &&
+    (customerRisk.level === 'High Risk' || customerRisk.level === 'Slow Payer' || Number(matchedCustomerObj.totalDue) > 0);
 
   const typeLabels = {
     sale: 'Sale',
@@ -333,7 +359,19 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
         paymentMethod={draft.payment_method}
         onPaymentMethodChange={(pm) => setDraft(prev => ({ ...prev, payment_method: pm }))}
         customerName={draft.customer_name}
-        onCustomerNameChange={(cn) => setDraft(prev => ({ ...prev, customer_name: cn, matchedCustomerId: null }))}
+        onCustomerNameChange={(cn) => {
+          const match = bakiList.find(
+            (c) => c.customerName && c.customerName.toLowerCase() === String(cn || '').trim().toLowerCase()
+          );
+          setDraft(prev => ({
+            ...prev,
+            customer_name: cn,
+            matchedCustomerId: match ? match.id : null,
+            customer_phone: match?.phone ? match.phone : prev.customer_phone,
+          }));
+        }}
+        customerPhone={draft.customer_phone}
+        onCustomerPhoneChange={(cp) => setDraft(prev => ({ ...prev, customer_phone: cp }))}
         supplier={draft.supplier}
         onSupplierChange={(sup) => setDraft(prev => ({ ...prev, supplier: sup }))}
         logPurchaseExpense={draft.logPurchaseExpense}
@@ -342,6 +380,31 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
         showItems={draft.type !== 'baki_payment' && draft.type !== 'expense'}
         inventoryList={inventoryList}
       />
+
+      {showCreditWarning && (
+        <div
+          className={`text-[11px] p-2.5 rounded-xl border flex items-start gap-2 ${
+            customerRisk.level === 'High Risk'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-amber-50 border-amber-300 text-amber-900'
+          }`}
+        >
+          <AlertTriangle
+            className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+              customerRisk.level === 'High Risk' ? 'text-rose-600' : 'text-amber-600'
+            }`}
+          />
+          <div className="leading-snug">
+            <span className="font-bold">Credit Alert ({customerRisk.level}): </span>
+            <span>
+              {matchedCustomerObj.customerName} already has{' '}
+              <strong>{formatTaka(matchedCustomerObj.totalDue)}</strong> pending
+              {customerRisk.daysPending > 0 ? ` (${customerRisk.daysPending} days)` : ''}. New total due will be{' '}
+              <strong>{formatTaka((Number(matchedCustomerObj.totalDue) || 0) + dueAmount)}</strong>.
+            </span>
+          </div>
+        </div>
+      )}
 
       {status === 'pending' && (
         <div className="flex items-center justify-end gap-2 pt-1">
@@ -356,7 +419,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
           </button>
           <button
             type="button"
-            disabled={isSaving || missingRequiredCustomer}
+            disabled={isSaving || missingRequiredBakiInfo}
             onClick={() => onConfirm({ ...draft, due_amount: dueAmount })}
             className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white text-xs font-bold shadow-xs transition"
           >
@@ -595,6 +658,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         matchedItem: items[0]?.item_name || editedAction.item_name,
         matchedInventoryId: items[0]?.matchedItemId || editedAction.matchedItemId || null,
         customerName: editedAction.customer_name || (normalizedType === 'expense' ? 'Operating Expense' : 'Walk-in Customer'),
+        customerPhone: editedAction.customer_phone || '',
         matchedCustomerId: editedAction.matchedCustomerId || null,
         supplier: editedAction.supplier || '',
         logPurchaseExpense: editedAction.logPurchaseExpense !== false,
@@ -920,6 +984,8 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                               status={msg.actionStatus || 'pending'}
                               isSaving={savingMsgId === msg.id}
                               inventoryList={state?.inventory || []}
+                              bakiList={state?.customersBaki || []}
+                              transactions={state?.transactions || []}
                               onConfirm={(edited) => handleConfirmAction(msg.id, edited)}
                               onCancel={() => handleCancelAction(msg.id)}
                             />

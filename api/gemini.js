@@ -141,6 +141,7 @@ const ParsedCommandOutputSchema = z.object({
   matchedCustomerId: z.string().optional().nullable().default(null),
   customerName: z.string().optional().nullable().default(null),
   customer_name: z.string().optional().nullable().default(null),
+  customer_phone: z.string().optional().nullable().default(null),
   matchedItemId: z.string().optional().nullable().default(null),
   itemName: z.string().optional().nullable().default(null),
   item_name: z.string().optional().nullable().default(null),
@@ -213,6 +214,7 @@ const ProposedActionSchema = z.object({
   due_amount: toNumber(0).default(0),
   payment_method: z.string().optional().nullable().default('Cash'),
   customer_name: z.string().optional().nullable().default(null),
+  customer_phone: z.string().optional().nullable().default(null),
   matchedCustomerId: z.string().optional().nullable().default(null),
   items: z.array(CartLineItemSchema).optional().nullable().default([]),
   note: z.string().optional().nullable().default('')
@@ -532,6 +534,7 @@ PARSING RULES & INSTRUCTIONS:
    - "paid_amount": Cash/digital amount paid right now (e.g., "300 taka cash" -> 300). If full sale with no split/baki, equals total_amount.
    - "due_amount": Unpaid credit/baki amount (total_amount - paid_amount if split, or total_amount if full baki).
    - "payment_method": "Cash" | "bKash" | "Nagad" | "Baki" | "Split".
+   - "customer_phone": If the user speaks or types a phone number (e.g., "Rahim 01711223344 300 taka baki nilo"), extract it cleanly (e.g. "01711223344"), else null.
    - "note": 1-line clean summary of what was detected.
 
 Return strictly a valid JSON object matching this schema (no extra prose):
@@ -539,6 +542,7 @@ Return strictly a valid JSON object matching this schema (no extra prose):
   "type": "sale" | "expense" | "baki_add" | "baki_payment" | "restock",
   "matchedCustomerId": string | null,
   "customerName": string | null,
+  "customer_phone": string | null,
   "matchedItemId": string | null,
   "itemName": string | null,
   "quantity": number | null,
@@ -902,6 +906,7 @@ INSTRUCTIONS:
    - "payment_method": "Cash" | "bKash" | "Nagad" | "Baki" | "Split"
    - "matchedCustomerId": exact "id" from shopContext customers if matched, else null
    - "customer_name": exact existing customer name if matched, else extracted name or null
+   - "customer_phone": extracted phone number if spoken/typed (e.g., "01711223344"), else null
    - "note": short clean 1-line summary
 4. If "mode" === "answer", set "proposedAction" to null.
 
@@ -922,6 +927,7 @@ Return strictly a valid JSON object matching this exact structure (no extra text
     "payment_method": string,
     "matchedCustomerId": string | null,
     "customer_name": string | null,
+    "customer_phone": string | null,
     "items": [
       {
         "matchedItemId": string | null,

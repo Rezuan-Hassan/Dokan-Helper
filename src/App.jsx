@@ -4,6 +4,7 @@ import Header from './components/Header';
 import CommandBar from './components/CommandBar';
 import HitlConfirmationModal from './components/HitlConfirmationModal';
 import BulkPhotoImporter from './components/BulkPhotoImporter';
+import CashMemoModal from './components/CashMemoModal';
 import DashboardView from './components/DashboardView';
 import InventoryView from './components/InventoryView';
 import BakiView from './components/BakiView';
@@ -24,6 +25,7 @@ import {
   confirmTransaction,
   importBulkRows,
   markBakiPaid,
+  updateCustomerPhone,
   updateInventoryStock,
   addInventoryItem,
   formatTaka
@@ -53,6 +55,9 @@ export default function App() {
   // Bulk Photo Importer Modal
   const [isBulkImporterOpen, setIsBulkImporterOpen] = useState(false);
   const [bulkImporterMode, setBulkImporterMode] = useState('auto');
+
+  // Shareable Digital Cash Memo Modal
+  const [cashMemoTx, setCashMemoTx] = useState(null);
 
   const handleTabChange = (tabId) => {
     setCurrentTab(tabId);
@@ -124,11 +129,11 @@ export default function App() {
     };
   }, [user]);
 
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
+  const showToast = (message, type = 'success', extra = {}) => {
+    setToast({ message, type, ...extra });
     setTimeout(() => {
       setToast(null);
-    }, 4000);
+    }, 5500);
   };
 
   const handleSignOut = async () => {
@@ -206,7 +211,11 @@ export default function App() {
       setSyncStatus('synced');
       setIsHitlModalOpen(false);
       setParsedHitlData(null);
-      showToast(res.message, 'success');
+      const memoExtra =
+        res.transaction && ['sale', 'baki', 'baki_payment'].includes(res.transaction.type)
+          ? { actionLabel: 'View Cash Memo', onAction: () => setCashMemoTx(res.transaction) }
+          : {};
+      showToast(res.message, 'success', memoExtra);
     } catch (err) {
       console.error(err);
       showToast(err.message || 'Failed to commit transaction to Supabase', 'error');
@@ -222,6 +231,18 @@ export default function App() {
     } catch (err) {
       console.error(err);
       showToast('Error processing payment', 'error');
+    }
+  };
+
+  const handleUpdateCustomerPhone = async (customerId, phone) => {
+    try {
+      const freshState = await updateCustomerPhone(customerId, phone, user?.id);
+      setState({ ...freshState });
+      setSyncStatus('synced');
+      showToast('Customer phone updated', 'success');
+    } catch (err) {
+      console.error(err);
+      showToast('Failed to update phone number', 'error');
     }
   };
 
@@ -364,7 +385,11 @@ export default function App() {
                     const res = await confirmTransaction(txData, state, user?.id);
                     setState({ ...res.state });
                     setSyncStatus('synced');
-                    showToast(res.message, 'success');
+                    const memoExtra =
+                      res.transaction && ['sale', 'baki', 'baki_payment'].includes(res.transaction.type)
+                        ? { actionLabel: 'View Cash Memo', onAction: () => setCashMemoTx(res.transaction) }
+                        : {};
+                    showToast(res.message, 'success', memoExtra);
                   }}
                 />
               )}
@@ -385,12 +410,14 @@ export default function App() {
                   onAddNewBaki={handleAddNewBaki}
                   onSendSms={handleSendSms}
                   onOpenBulkImporter={handleTriggerReceiptScan}
+                  onUpdatePhone={handleUpdateCustomerPhone}
                 />
               )}
 
               {currentTab === 'transactions' && (
                 <TransactionsView
                   state={state}
+                  onViewCashMemo={(tx) => setCashMemoTx(tx)}
                 />
               )}
 
@@ -412,6 +439,17 @@ export default function App() {
         onConfirm={handleConfirmHitl}
         inventoryList={state.inventory}
         bakiList={state.customersBaki}
+        transactions={state.transactions}
+      />
+
+      {/* Shareable Digital Cash Memo Modal */}
+      <CashMemoModal
+        isOpen={Boolean(cashMemoTx)}
+        transaction={cashMemoTx}
+        shopInfo={state.shopInfo}
+        customers={state.customersBaki}
+        onClose={() => setCashMemoTx(null)}
+        onCopied={(msg) => showToast(msg, 'success')}
       />
 
       {/* Bulk Photo Importer Modal */}

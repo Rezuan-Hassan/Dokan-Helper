@@ -11,9 +11,11 @@ import {
   FileCheck,
   RotateCcw,
   PlusCircle,
-  CheckCheck
+  CheckCheck,
+  AlertTriangle
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
+import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
 import CartItemsEditor from './CartItemsEditor';
 
 export default function HitlConfirmationModal({ 
@@ -22,7 +24,8 @@ export default function HitlConfirmationModal({
   parsedResult, 
   onConfirm,
   inventoryList = [],
-  bakiList = []
+  bakiList = [],
+  transactions = []
 }) {
   if (!isOpen || !parsedResult) return null;
 
@@ -37,6 +40,7 @@ export default function HitlConfirmationModal({
     quantity: '',
     unit: 'kg',
     customerName: '',
+    customerPhone: '',
     matchedCustomerId: null,
     supplier: '',
     logPurchaseExpense: true,
@@ -88,6 +92,13 @@ export default function HitlConfirmationModal({
         : Number(p.paid_amount ?? (initialType === 'baki_add' ? 0 : totalAmt));
       const dueAmt = initialType === 'restock' || initialType === 'expense' ? 0 : Math.max(0, totalAmt - paidAmt);
 
+      const custNameVal = p.customerName || (initialType === 'expense' ? 'Operating Expense' : 'Walk-in Customer');
+      const matchedCust = bakiList.find(
+        (c) =>
+          (p.matchedCustomerId && c.id === p.matchedCustomerId) ||
+          (custNameVal && c.customerName && c.customerName.toLowerCase() === custNameVal.trim().toLowerCase())
+      );
+
       setFormData({
         type: initialType,
         title: p.title || '',
@@ -98,8 +109,9 @@ export default function HitlConfirmationModal({
         items: initialItems,
         quantity: p.quantity !== null && p.quantity !== undefined ? p.quantity : (initialItems[0]?.quantity ?? ''),
         unit: p.unit || initialItems[0]?.unit || 'kg',
-        customerName: p.customerName || (initialType === 'expense' ? 'Operating Expense' : 'Walk-in Customer'),
-        matchedCustomerId: p.matchedCustomerId || null,
+        customerName: custNameVal,
+        customerPhone: p.customerPhone || p.customer_phone || matchedCust?.phone || '',
+        matchedCustomerId: p.matchedCustomerId || matchedCust?.id || null,
         supplier: p.supplier || '',
         logPurchaseExpense: initialType === 'restock' ? totalAmt > 0 : true,
         paymentMethod: p.paymentMethod || (initialType === 'baki_add' ? 'Baki' : 'Cash'),
@@ -147,7 +159,22 @@ export default function HitlConfirmationModal({
   };
 
   const matchedItemObj = inventoryList.find(i => i.id === formData.matchedInventoryId);
-  const matchedCustomerObj = bakiList.find(c => c.id === formData.matchedCustomerId || c.customerName.toLowerCase() === (formData.customerName || '').toLowerCase());
+  const matchedCustomerObj = bakiList.find(c => c.id === formData.matchedCustomerId || c.customerName.toLowerCase() === (formData.customerName || '').trim().toLowerCase());
+  const customerRisk = matchedCustomerObj ? calculateCustomerRisk(matchedCustomerObj, transactions) : null;
+  const showCreditWarning =
+    (formData.type === 'sale' || formData.type === 'baki_add') &&
+    Number(formData.due_amount) > 0 &&
+    matchedCustomerObj &&
+    customerRisk &&
+    (customerRisk.level === 'High Risk' || customerRisk.level === 'Slow Payer' || Number(matchedCustomerObj.totalDue) > 0);
+
+  const missingRequiredBakiInfo =
+    (formData.type === 'sale' || formData.type === 'baki_add') &&
+    Number(formData.due_amount) > 0 &&
+    (!formData.customerName ||
+      !formData.customerName.trim() ||
+      formData.customerName.trim().toLowerCase() === 'walk-in customer' ||
+      !isValidBdPhone(formData.customerPhone));
 
   const typeConfig = [
     { id: 'sale', label: 'Sale (বিক্রি)', icon: TrendingUp, color: 'brand' },
@@ -256,6 +283,35 @@ export default function HitlConfirmationModal({
             </div>
           )}
 
+          {/* Live Credit Risk Warning Banner (Advisory Only) */}
+          {showCreditWarning && (
+            <div
+              className={`text-xs p-3 rounded-xl border flex items-start gap-2.5 ${
+                customerRisk.level === 'High Risk'
+                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                  : 'bg-amber-50 border-amber-300 text-amber-900'
+              }`}
+            >
+              <AlertTriangle
+                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                  customerRisk.level === 'High Risk' ? 'text-rose-600' : 'text-amber-600'
+                }`}
+              />
+              <div className="leading-snug">
+                <span className="font-bold">Credit Alert ({customerRisk.level}): </span>
+                <span>
+                  {matchedCustomerObj.customerName} already has{' '}
+                  <strong>{formatTaka(matchedCustomerObj.totalDue)}</strong> pending
+                  {customerRisk.daysPending > 0 ? ` (${customerRisk.daysPending} days)` : ''}. New total due will be{' '}
+                  <strong>
+                    {formatTaka((Number(matchedCustomerObj.totalDue) || 0) + (Number(formData.due_amount) || 0))}
+                  </strong>
+                  .
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Multi-Item Cart + Live Payment Split Bar */}
           <CartItemsEditor
             type={formData.type}
@@ -292,9 +348,18 @@ export default function HitlConfirmationModal({
             onPaymentMethodChange={(pm) => handleChange('paymentMethod', pm)}
             customerName={formData.customerName}
             onCustomerNameChange={(cn) => {
-              handleChange('customerName', cn);
-              handleChange('matchedCustomerId', null);
+              const match = bakiList.find(
+                (c) => c.customerName && c.customerName.toLowerCase() === String(cn || '').trim().toLowerCase()
+              );
+              setFormData((prev) => ({
+                ...prev,
+                customerName: cn,
+                matchedCustomerId: match ? match.id : null,
+                customerPhone: match?.phone ? match.phone : prev.customerPhone,
+              }));
             }}
+            customerPhone={formData.customerPhone}
+            onCustomerPhoneChange={(cp) => handleChange('customerPhone', cp)}
             supplier={formData.supplier}
             onSupplierChange={(sup) => handleChange('supplier', sup)}
             logPurchaseExpense={formData.logPurchaseExpense}
@@ -314,7 +379,8 @@ export default function HitlConfirmationModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl text-xs font-bold bg-brand-500 hover:bg-brand-600 text-white shadow-sm shadow-brand-500/25 flex items-center gap-1.5 transition active:scale-95"
+              disabled={missingRequiredBakiInfo}
+              className="px-5 py-2 rounded-xl text-xs font-bold bg-brand-500 hover:bg-brand-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white shadow-sm shadow-brand-500/25 flex items-center gap-1.5 transition active:scale-95"
             >
               <CheckCircle className="w-3.5 h-3.5" />
               <span>

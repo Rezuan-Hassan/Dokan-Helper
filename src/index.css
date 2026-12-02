@@ -89,3 +89,24 @@
 .voice-bar:nth-child(5) {
   animation-delay: 0.2s;
 }
+
+/* Clean Thermal Cash Memo Print Styles */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #cash-memo-print-area,
+  #cash-memo-print-area * {
+    visibility: visible;
+  }
+  #cash-memo-print-area {
+    position: fixed;
+    left: 50%;
+    top: 0;
+    transform: translateX(-50%);
+    width: 340px;
+    max-width: 100%;
+    background: #ffffff;
+    padding: 16px;
+  }
+}

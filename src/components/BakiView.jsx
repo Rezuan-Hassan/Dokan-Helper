@@ -10,11 +10,23 @@ import {
   Clock,
   MapPin,
   Search,
-  Camera
+  Camera,
+  MessageCircle,
+  Pencil,
+  Check,
+  X,
+  ShieldAlert,
+  ShieldCheck
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
+import { calculateCustomerRisk, buildBakiWhatsAppUrl, isValidBdPhone } from '../utils/bakiRisk';
 
-export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter }) {
+export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
+  const [editingPhoneId, setEditingPhoneId] = useState(null);
+  const [phoneDraft, setPhoneDraft] = useState('');
+  const [savingPhone, setSavingPhone] = useState(false);
+  const [waPromptId, setWaPromptId] = useState(null);
+  const [waPhoneDraft, setWaPhoneDraft] = useState('');
   const [filter, setFilter] = useState('unpaid'); // 'all', 'unpaid', 'paid'
   const [search, setSearch] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -43,15 +55,21 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
     return matchesFilter && matchesSearch;
   });
 
+  const isManualBakiValid =
+    newBakiForm.customerName.trim().length > 0 &&
+    isValidBdPhone(newBakiForm.phone) &&
+    Number(newBakiForm.amount) > 0;
+
   const handleCreateBaki = (e) => {
     e.preventDefault();
-    if (!newBakiForm.customerName || !newBakiForm.amount) return;
+    if (!isManualBakiValid) return;
     onAddNewBaki({
       type: 'baki',
       title: `Baki: ${newBakiForm.itemsNote || 'Groceries'}`,
       amount: Number(newBakiForm.amount),
-      customerName: newBakiForm.customerName,
-      phone: newBakiForm.phone,
+      customerName: newBakiForm.customerName.trim(),
+      customerPhone: newBakiForm.phone.trim(),
+      phone: newBakiForm.phone.trim(),
       paymentMethod: 'Baki / Credit'
     });
     setNewBakiForm({ customerName: '', phone: '', amount: '', itemsNote: '' });
@@ -167,35 +185,113 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
           ) : (
             filteredCustomers.map(cust => {
             const isCleared = cust.totalDue === 0 || cust.status === 'paid';
+            const risk = calculateCustomerRisk(cust, state.transactions || []);
+            const shopName = state.shopInfo?.name || 'My Dokan';
+            const riskBadgeStyles =
+              risk.level === 'High Risk'
+                ? 'bg-rose-100 text-rose-800 border-rose-200'
+                : risk.level === 'Slow Payer'
+                ? 'bg-amber-100 text-amber-800 border-amber-200'
+                : 'bg-emerald-100 text-emerald-700 border-emerald-200';
             return (
               <div
                 key={cust.id}
                 className={`p-4 rounded-2xl border transition-all ${
                   isCleared 
                     ? 'bg-brand-50/40 border-brand-200/80' 
+                    : risk.level === 'High Risk'
+                    ? 'bg-white/95 border-rose-200 shadow-sm hover:border-rose-300'
                     : 'bg-white/90 border-slate-200/90 shadow-sm hover:border-amber-300'
                 }`}
               >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-bold text-slate-800 text-sm">{cust.customerName}</span>
                       {isCleared ? (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-100 text-brand-700 flex items-center gap-1">
                           <CheckCircle className="w-3 h-3" /> Fully Cleared
                         </span>
                       ) : (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                          Due Pending
+                        <span
+                          title={risk.reason}
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${riskBadgeStyles}`}
+                        >
+                          {risk.level === 'High Risk' ? (
+                            <AlertCircle className="w-3 h-3" />
+                          ) : risk.level === 'Slow Payer' ? (
+                            <ShieldAlert className="w-3 h-3" />
+                          ) : (
+                            <ShieldCheck className="w-3 h-3" />
+                          )}
+                          {risk.label}
                         </span>
                       )}
                     </div>
+                    {!isCleared && risk.reason && (
+                      <div className="text-[11px] text-slate-500 mt-0.5">{risk.reason}</div>
+                    )}
                     {cust.customerNameBn && (
                       <div className="text-[11px] text-slate-400">{cust.customerNameBn}</div>
                     )}
-                    <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-1">
-                      <Phone className="w-3 h-3 text-slate-400" />
-                      <span>{cust.phone}</span>
+                    <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-1.5">
+                      <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                      {editingPhoneId === cust.id ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="tel"
+                            value={phoneDraft}
+                            onChange={(e) => setPhoneDraft(e.target.value)}
+                            placeholder="017XXXXXXXX"
+                            className="px-2 py-0.5 text-xs rounded-lg border border-emerald-400 focus:outline-none w-32 bg-white text-slate-800"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingPhone}
+                            onClick={async () => {
+                              if (!onUpdatePhone) return;
+                              setSavingPhone(true);
+                              try {
+                                await onUpdatePhone(cust.id, phoneDraft);
+                                setEditingPhoneId(null);
+                              } finally {
+                                setSavingPhone(false);
+                              }
+                            }}
+                            title="Save phone"
+                            className="p-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPhoneId(null)}
+                            title="Cancel"
+                            className="p-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <span className={cust.phone ? 'text-slate-600 font-medium' : 'text-slate-400 italic'}>
+                            {cust.phone || 'No phone saved'}
+                          </span>
+                          {onUpdatePhone && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPhoneId(cust.id);
+                                setPhoneDraft(cust.phone || '');
+                              }}
+                              title="Edit phone number"
+                              className="p-1 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                     {cust.address && (
                       <div className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
@@ -205,13 +301,69 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                     )}
                   </div>
 
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <div className="text-xs text-slate-400 font-semibold">Total Due</div>
                     <div className={`text-lg font-extrabold ${isCleared ? 'text-brand-600' : 'text-amber-800'}`}>
                       {formatTaka(cust.totalDue)}
                     </div>
                   </div>
                 </div>
+
+                {/* Inline WhatsApp Phone Prompt when phone is missing */}
+                {waPromptId === cust.id && !isCleared && (
+                  <div className="mt-3 p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-2">
+                    <div className="text-[11px] font-semibold text-emerald-900">
+                      Add phone for 1-click WhatsApp, or open WhatsApp to pick a contact:
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="tel"
+                        value={waPhoneDraft}
+                        onChange={(e) => setWaPhoneDraft(e.target.value)}
+                        placeholder="017XXXXXXXX"
+                        className="px-2.5 py-1.5 text-xs rounded-lg border border-emerald-300 bg-white focus:outline-none w-36"
+                      />
+                      {onUpdatePhone && (
+                        <button
+                          type="button"
+                          disabled={!waPhoneDraft.trim() || savingPhone}
+                          onClick={async () => {
+                            setSavingPhone(true);
+                            try {
+                              await onUpdatePhone(cust.id, waPhoneDraft);
+                              const url = buildBakiWhatsAppUrl(cust, shopName, waPhoneDraft);
+                              window.open(url, '_blank', 'noopener,noreferrer');
+                              setWaPromptId(null);
+                            } finally {
+                              setSavingPhone(false);
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold transition"
+                        >
+                          Save & Open WhatsApp
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = buildBakiWhatsAppUrl(cust, shopName, '');
+                          window.open(url, '_blank', 'noopener,noreferrer');
+                          setWaPromptId(null);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[11px] font-semibold transition"
+                      >
+                        Pick in WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWaPromptId(null)}
+                        className="p-1 text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Items note */}
                 {cust.itemsNote && (
@@ -222,22 +374,39 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 )}
 
                 {/* Bottom Actions */}
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-400 flex items-center gap-1">
                     <Clock className="w-3 h-3" />
-                    Last purchase: {cust.lastTransactionDate}
+                    Last: {cust.lastTransactionDate || 'N/A'}
                   </span>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {!isCleared && (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (cust.phone && cust.phone.trim()) {
+                              const url = buildBakiWhatsAppUrl(cust, shopName);
+                              window.open(url, '_blank', 'noopener,noreferrer');
+                            } else {
+                              setWaPhoneDraft('');
+                              setWaPromptId(waPromptId === cust.id ? null : cust.id);
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold text-emerald-700 transition flex items-center gap-1"
+                          title="Send 1-click Bangla Baki reminder on WhatsApp"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Remind on WhatsApp</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => onSendSms(cust)}
                           className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition flex items-center gap-1"
                         >
                           <Send className="w-3 h-3 text-slate-500" />
-                          <span>SMS Taagada</span>
+                          <span>SMS</span>
                         </button>
                         <button
                           type="button"
@@ -269,26 +438,50 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
 
             <form onSubmit={handleCreateBaki} className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Customer Name</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Customer Name <span className="text-rose-600">*</span>
+                </label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Rahim Mia / Karim Store"
                   value={newBakiForm.customerName}
-                  onChange={(e) => setNewBakiForm({ ...newBakiForm, customerName: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border rounded-xl"
+                  onChange={(e) => {
+                    const cn = e.target.value;
+                    const match = state.customersBaki.find(
+                      (c) => c.customerName && c.customerName.toLowerCase() === cn.trim().toLowerCase()
+                    );
+                    setNewBakiForm((prev) => ({
+                      ...prev,
+                      customerName: cn,
+                      phone: match?.phone ? match.phone : prev.phone,
+                    }));
+                  }}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-amber-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Phone Number (Optional)</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  WhatsApp Number <span className="text-rose-600">*</span>
+                </label>
                 <input
-                  type="text"
-                  placeholder="017xx-xxxxxx"
+                  type="tel"
+                  required
+                  placeholder="01XXXXXXXXX"
                   value={newBakiForm.phone}
                   onChange={(e) => setNewBakiForm({ ...newBakiForm, phone: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border rounded-xl"
+                  className={`w-full px-3 py-2 text-xs border rounded-xl focus:outline-none ${
+                    newBakiForm.phone && !isValidBdPhone(newBakiForm.phone)
+                      ? 'border-rose-400 focus:border-rose-500 bg-rose-50/40'
+                      : 'border-slate-200 focus:border-amber-500'
+                  }`}
                 />
+                {newBakiForm.phone && !isValidBdPhone(newBakiForm.phone) && (
+                  <p className="text-[11px] text-rose-600 mt-1">
+                    Enter a valid BD WhatsApp number (01XXXXXXXXX).
+                  </p>
+                )}
               </div>
 
               <div>
@@ -325,7 +518,8 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold"
+                  disabled={!isManualBakiValid}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition"
                 >
                   Save Baki Entry
                 </button>
