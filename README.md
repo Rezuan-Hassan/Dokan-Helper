@@ -5,7 +5,6 @@
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC?logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
 [![Gemini 2.5 Flash](https://img.shields.io/badge/Gemini_API-2.5_Flash-4285F4?logo=google&logoColor=white)](https://ai.google.dev/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 
 **Dokan Helper** is a modern, context-aware smart retail management web application purpose-built for grocery store owners (*Mudi Dokan*) and small retailers across Bangladesh. It combines **Google Gemini 2.5 Flash** with browser-native speech recognition to support voice and text bookkeeping in **Bangla, Banglish, and English** (including Bengali numerals `০-৯`), multimodal receipt image scanning, customer credit (*Baki*) management, and real-time inventory tracking.
 
@@ -147,5 +146,7 @@ npm run preview
 
 ---
 
-## 📄 License
-This project is licensed under the MIT License.
+## Ownership & License
+**Copyright © 2026 Rezuan Hassan. All Rights Reserved.**
+
+This repository is publicly visible strictly for judging and evaluation in the **International AI Builders Congress 2026**. Unauthorized copying, redistribution, modification, or commercial use of this codebase without prior written permission from the author is strictly prohibited. See the [LICENSE](./LICENSE) file for details.

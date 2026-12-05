@@ -2,6 +2,8 @@
   "name": "dokan-helper",
   "private": true,
   "version": "1.0.0",
+  "license": "UNLICENSED",
+  "author": "Rezuan Hassan",
   "type": "module",
   "scripts": {
     "dev": "vite",
