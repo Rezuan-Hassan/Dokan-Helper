@@ -372,7 +372,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 {/* Items note */}
                 {cust.itemsNote && (
                   <div className="mt-3 p-2 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-600">
-                    <span className="font-semibold text-slate-700">Recent Items: </span>
+                    <span className="font-semibold text-slate-700">{t('dues.recentItems')} </span>
                     <span>{cust.itemsNote}</span>
                   </div>
                 )}
@@ -381,7 +381,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-400 flex items-center gap-1">
                     <Clock className="w-3 h-3" />
-                    Last: {cust.lastTransactionDate || 'N/A'}
+                    {t('dues.lastActivity', { date: cust.lastTransactionDate || 'N/A' })}
                   </span>
 
                   <div className="flex flex-wrap items-center gap-1.5">

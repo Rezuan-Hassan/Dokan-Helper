@@ -107,7 +107,7 @@ export default function CartItemsEditor({
         <div className="space-y-2 rounded-2xl bg-slate-50/80 border border-slate-200/80 p-3">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-              {isRestock ? `Inventory Items (${items.length})` : `Cart Items (${items.length})`}
+              {t('hitl.itemsLabel')} ({items.length})
             </span>
             {!disabled && (
               <button
@@ -116,7 +116,7 @@ export default function CartItemsEditor({
                 className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 hover:text-brand-800 bg-brand-50 hover:bg-brand-100 px-2 py-0.5 rounded-lg border border-brand-200 transition"
               >
                 <Plus className="w-3 h-3" />
-                <span>Add Item</span>
+                <span>{t('hitl.addItem')}</span>
               </button>
             )}
           </div>
@@ -127,18 +127,18 @@ export default function CartItemsEditor({
               return isRestock ? (
                 <div key={idx} className="grid grid-cols-12 gap-1.5 items-end bg-white p-2.5 rounded-xl border border-slate-200/70 text-xs">
                   <div className="col-span-12 sm:col-span-4">
-                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Item Name</label>
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">{t('hitl.itemNamePh')}</label>
                     <input
                       type="text"
                       disabled={disabled}
-                      placeholder="Item name"
+                      placeholder={t('hitl.itemNamePh')}
                       value={item.item_name || ''}
                       onChange={(e) => handleItemField(idx, 'item_name', e.target.value)}
                       className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-medium text-slate-800 disabled:opacity-70"
                     />
                   </div>
                   <div className="col-span-4 sm:col-span-2">
-                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Qty</label>
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">{t('hitl.qtyPh')}</label>
                     <input
                       type="number"
                       min="0"
@@ -150,7 +150,7 @@ export default function CartItemsEditor({
                     />
                   </div>
                   <div className="col-span-4 sm:col-span-1">
-                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Unit</label>
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">{t('hitl.unitPh')}</label>
                     <input
                       type="text"
                       disabled={disabled}
@@ -160,7 +160,7 @@ export default function CartItemsEditor({
                     />
                   </div>
                   <div className="col-span-4 sm:col-span-2">
-                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Buy Price (৳)</label>
+                    <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">{t('hitl.buyPricePh')}</label>
                     <input
                       type="number"
                       min="0"
@@ -172,7 +172,7 @@ export default function CartItemsEditor({
                     />
                   </div>
                   <div className="col-span-6 sm:col-span-2">
-                    <label className="text-[9px] font-bold text-emerald-700 uppercase block mb-0.5">Sell Price (৳)</label>
+                    <label className="text-[9px] font-bold text-emerald-700 uppercase block mb-0.5">{t('hitl.sellPricePh')}</label>
                     <input
                       type="number"
                       min="0"
@@ -280,16 +280,16 @@ export default function CartItemsEditor({
         <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="bg-white p-2 rounded-xl border border-slate-200/70">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Total Stock Value</div>
+              <div className="text-[10px] font-bold text-slate-400 uppercase">{t('hitl.totalStockValue')}</div>
               <div className="text-sm font-extrabold text-slate-900 mt-0.5">{formatTaka(stockTotalValue || safeTotal)}</div>
             </div>
 
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Supplier (Optional)</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">{t('hitl.supplierOpt')}</label>
               <input
                 type="text"
                 disabled={disabled}
-                placeholder="e.g. Wholesale Bazar"
+                placeholder={t('hitl.supplierPh')}
                 value={supplier}
                 onChange={(e) => onSupplierChange && onSupplierChange(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-800 disabled:opacity-70"
@@ -297,7 +297,7 @@ export default function CartItemsEditor({
             </div>
 
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Payment Method</label>
+              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">{t('hitl.paymentMethod')}</label>
               <select
                 disabled={disabled}
                 value={paymentMethod === 'Split' || paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' ? 'Cash' : paymentMethod}
@@ -319,7 +319,7 @@ export default function CartItemsEditor({
               onChange={(e) => onLogPurchaseExpenseChange && onLogPurchaseExpenseChange(e.target.checked)}
               className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
             />
-            <span>Also log as Purchase Expense in Transactions</span>
+            <span>{t('hitl.logExpenseCheck')}</span>
           </label>
         </div>
       )}
@@ -327,7 +327,7 @@ export default function CartItemsEditor({
       {isExpense && (
         <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
           <div className="bg-white p-2 rounded-xl border border-slate-200/70">
-            <label className="text-[10px] font-bold text-slate-400 uppercase block">Total Expense (৳)</label>
+            <label className="text-[10px] font-bold text-slate-400 uppercase block">{t('hitl.totalExpense')}</label>
             <input
               type="number"
               min="0"

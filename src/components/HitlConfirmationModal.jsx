@@ -197,9 +197,9 @@ export default function HitlConfirmationModal({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-bold text-slate-800 text-sm">Confirm Transaction</h3>
+                <h3 className="font-bold text-slate-800 text-sm">{t('hitl.modalTitle')}</h3>
                 <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-                  Review & Approve
+                  {t('hitl.aiConfidence')}
                 </span>
               </div>
             </div>
@@ -259,7 +259,7 @@ export default function HitlConfirmationModal({
           {/* Description / Memo */}
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Description / Memo
+              {t('hitl.descriptionLabel')}
             </label>
             <input
               type="text"
@@ -276,11 +276,11 @@ export default function HitlConfirmationModal({
               <div className="flex items-center gap-1.5">
                 <CheckCheck className="w-4 h-4 text-amber-600 flex-shrink-0" />
                 <span>
-                  Linked to existing debtor: <strong>{matchedCustomerObj.customerName}</strong>
+                  {t('hitl.linkedDebtor')} <strong>{matchedCustomerObj.customerName}</strong>
                 </span>
               </div>
               <span className="font-bold">
-                Current Due: {formatTaka(matchedCustomerObj.totalDue)}
+                {t('hitl.currentDue')} {formatTaka(matchedCustomerObj.totalDue)}
               </span>
             </div>
           )}

@@ -1,7 +1,12 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { TRANSLATIONS } from './translations';
 
-const STORAGE_KEY = 'dokan_helper_lang';
+const STORAGE_KEY = 'dokan_lang';
+const LEGACY_STORAGE_KEY = 'dokan_helper_lang';
+
+function normalizeLang(val) {
+  return String(val || '').trim().toLowerCase() === 'bn' ? 'bn' : 'en';
+}
 
 const LanguageContext = createContext({
   lang: 'en',
@@ -19,8 +24,8 @@ function getNestedValue(obj, path) {
 export function LanguageProvider({ children }) {
   const [lang, setLangState] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved === 'bn' ? 'bn' : 'en';
+      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+      return normalizeLang(saved);
     } catch {
       return 'en';
     }
@@ -29,14 +34,15 @@ export function LanguageProvider({ children }) {
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, lang);
-      document.documentElement.lang = lang === 'bn' ? 'bn' : 'en';
+      localStorage.setItem(LEGACY_STORAGE_KEY, lang);
+      document.documentElement.lang = lang;
     } catch {
       // ignore storage errors
     }
   }, [lang]);
 
   const setLang = useCallback((next) => {
-    setLangState(next === 'bn' ? 'bn' : 'en');
+    setLangState(normalizeLang(next));
   }, []);
 
   const toggleLang = useCallback(() => {

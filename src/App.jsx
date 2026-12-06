@@ -15,6 +15,7 @@ import DocsView from './components/DocsView';
 import AuthView from './components/AuthView';
 import Toast from './components/Toast';
 import FloatingAiHelper from './components/FloatingAiHelper';
+import { useLanguage } from './i18n/LanguageContext';
 
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import {
@@ -33,6 +34,7 @@ import {
 } from './services/dokanApi';
 
 export default function App() {
+  const { t } = useLanguage();
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
@@ -144,7 +146,7 @@ export default function App() {
     clearCachedDokanState(user?.id);
     setUser(null);
     setState(createEmptyDokanState());
-    showToast('Signed out cleanly', 'info');
+    showToast(t('toast.signedOut'), 'info');
   };
 
   const handleCommandSubmit = async (queryText) => {
@@ -202,7 +204,7 @@ export default function App() {
     const res = await importBulkRows({ mode, rows, logRestockExpense }, state, user?.id);
     setState({ ...res.state });
     setSyncStatus('synced');
-    showToast(`Imported ${res.importedCount} row(s) to Supabase`, 'success');
+    showToast(t('toast.importedRows', { count: res.importedCount }), 'success');
   };
 
   const handleConfirmHitl = async (finalTxData) => {
@@ -214,7 +216,7 @@ export default function App() {
       setParsedHitlData(null);
       const memoExtra =
         res.transaction && ['sale', 'baki', 'baki_payment'].includes(res.transaction.type)
-          ? { actionLabel: 'View Cash Memo', onAction: () => setCashMemoTx(res.transaction) }
+          ? { actionLabel: t('toast.viewCashMemo'), onAction: () => setCashMemoTx(res.transaction) }
           : {};
       showToast(res.message, 'success', memoExtra);
     } catch (err) {
@@ -240,7 +242,7 @@ export default function App() {
       const freshState = await updateCustomerPhone(customerId, phone, user?.id);
       setState({ ...freshState });
       setSyncStatus('synced');
-      showToast('Customer phone updated', 'success');
+      showToast(t('toast.phoneUpdated'), 'success');
     } catch (err) {
       console.error(err);
       showToast('Failed to update phone number', 'error');
@@ -252,7 +254,7 @@ export default function App() {
       const freshState = await updateInventoryStock(itemId, newStockCount, user?.id);
       setState({ ...freshState });
       setSyncStatus('synced');
-      showToast('Inventory stock updated in Cloud');
+      showToast(t('toast.stockUpdated'));
     } catch (err) {
       console.error(err);
       showToast('Failed to update stock', 'error');
@@ -264,7 +266,7 @@ export default function App() {
       const freshState = await addInventoryItem(itemData, user?.id);
       setState({ ...freshState });
       setSyncStatus('synced');
-      showToast(`Added ${itemData.name} to inventory`);
+      showToast(t('toast.productAdded', { name: itemData.name }));
     } catch (err) {
       console.error(err);
       showToast('Failed to add product', 'error');
@@ -370,7 +372,7 @@ export default function App() {
           {dataLoading ? (
             <div className="glass-panel rounded-3xl p-12 flex flex-col items-center justify-center text-center space-y-3">
               <div className="w-7 h-7 border-3 border-brand-200 border-t-brand-600 rounded-full animate-spin" />
-              <p className="text-xs font-medium text-slate-500">Syncing shop ledger from Supabase...</p>
+              <p className="text-xs font-medium text-slate-500">{t('cloudSynced')}...</p>
             </div>
           ) : (
             <>
@@ -395,7 +397,7 @@ export default function App() {
                     setSyncStatus('synced');
                     const memoExtra =
                       res.transaction && ['sale', 'baki', 'baki_payment'].includes(res.transaction.type)
-                        ? { actionLabel: 'View Cash Memo', onAction: () => setCashMemoTx(res.transaction) }
+                        ? { actionLabel: t('toast.viewCashMemo'), onAction: () => setCashMemoTx(res.transaction) }
                         : {};
                     showToast(res.message, 'success', memoExtra);
                   }}

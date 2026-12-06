@@ -180,6 +180,7 @@ function MarkdownMessage({ content = '' }) {
 
 // Inline HITL Action Confirmation Card inside Assistant Message
 function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving, inventoryList = [], bakiList = [], transactions = [] }) {
+  const { t } = useLanguage();
   const [draft, setDraft] = useState(() => {
     const initialType = action?.type || 'sale';
     const rawItems = Array.isArray(action?.items) && action.items.length > 0
@@ -271,11 +272,11 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
     (customerRisk.level === 'High Risk' || customerRisk.level === 'Slow Payer' || Number(matchedCustomerObj.totalDue) > 0);
 
   const typeLabels = {
-    sale: 'Sale',
-    expense: 'Expense',
-    baki_add: 'Add Baki',
-    baki_payment: 'Baki Payment',
-    restock: 'Restock',
+    sale: t('hitl.typeSale'),
+    expense: t('hitl.typeExpense'),
+    baki_add: t('hitl.typeDueAdd'),
+    baki_payment: t('hitl.typeDuePaid'),
+    restock: t('hitl.typeRestock'),
   };
 
   const handleItemsChange = (nextItems) => {
@@ -396,13 +397,18 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
             }`}
           />
           <div className="leading-snug">
-            <span className="font-bold">Credit Alert ({customerRisk.level}): </span>
-            <span>
-              {matchedCustomerObj.customerName} already has{' '}
-              <strong>{formatTaka(matchedCustomerObj.totalDue)}</strong> pending
-              {customerRisk.daysPending > 0 ? ` (${customerRisk.daysPending} days)` : ''}. New total due will be{' '}
-              <strong>{formatTaka((Number(matchedCustomerObj.totalDue) || 0) + dueAmount)}</strong>.
-            </span>
+            {t('hitl.creditAlert', {
+              level:
+                customerRisk.level === 'High Risk'
+                  ? t('dues.riskHigh')
+                  : customerRisk.level === 'Slow Payer'
+                  ? t('dues.riskSlow')
+                  : t('dues.riskSafe'),
+              name: matchedCustomerObj.customerName,
+              existing: formatTaka(matchedCustomerObj.totalDue),
+              days: customerRisk.daysPending > 0 ? t('hitl.daysSuffix', { n: customerRisk.daysPending }) : '',
+              next: formatTaka((Number(matchedCustomerObj.totalDue) || 0) + dueAmount),
+            })}
           </div>
         </div>
       )}
@@ -416,13 +422,13 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
             className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold transition"
           >
             <X className="w-3.5 h-3.5" />
-            <span>Cancel</span>
+            <span>{t('assistant.cancel')}</span>
           </button>
           <button
             type="button"
             disabled={isSaving || missingRequiredBakiInfo}
             onClick={() => onConfirm({ ...draft, due_amount: dueAmount })}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white text-xs font-bold shadow-xs transition"
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#16B381] disabled:bg-emerald-300 text-white text-xs font-bold shadow-xs transition"
           >
             {isSaving ? (
               <span className="w-3.5 h-3.5 border-2 border-white/60 border-t-white rounded-full animate-spin" />
@@ -431,8 +437,8 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
             )}
             <span>
               {draft.type === 'restock'
-                ? 'Confirm & Add to Inventory'
-                : `Confirm & Save (${formatTaka(draft.total_amount)})`}
+                ? t('assistant.confirmInventory')
+                : `${t('assistant.confirmSave')} (${formatTaka(draft.total_amount)})`}
             </span>
           </button>
         </div>
@@ -1031,7 +1037,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                   </div>
                   <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 text-xs text-slate-500 flex items-center gap-2">
                     <span className="w-3.5 h-3.5 border-2 border-brand-300 border-t-brand-600 rounded-full animate-spin" />
-                    <span>Thinking with {activeModel.name}...</span>
+                    <span>{t('assistant.thinking')}</span>
                   </div>
                 </div>
               )}
