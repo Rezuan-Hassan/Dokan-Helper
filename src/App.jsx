@@ -18,6 +18,8 @@ import FloatingAiHelper from './components/FloatingAiHelper';
 import ShopProfile from './components/ShopProfile';
 import { useLanguage } from './i18n/LanguageContext';
 import { ShopProfileProvider } from './context/ShopProfileContext';
+import { usePwaInstall } from './hooks/usePwaInstall';
+import BrandLogo from './components/BrandLogo';
 
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import {
@@ -37,6 +39,12 @@ import {
 
 export default function App() {
   const { t } = useLanguage();
+  const {
+    canShowInstall,
+    showIosGuide,
+    setShowIosGuide,
+    promptInstall,
+  } = usePwaInstall();
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
@@ -342,6 +350,13 @@ export default function App() {
           setIsMobileOpen={setIsMobileOpen}
           onSignOut={handleSignOut}
           state={state}
+          canInstallApp={canShowInstall}
+          onInstallApp={async () => {
+            const outcome = await promptInstall();
+            if (outcome === 'accepted') {
+              showToast(t('pwa.installedToast'), 'success');
+            }
+          }}
         />
 
         {/* Main App Content Area */}
@@ -357,6 +372,13 @@ export default function App() {
             inventory={state.inventory}
             customers={state.customersBaki}
             onNavigateTab={handleTabChange}
+            canInstallApp={canShowInstall}
+            onInstallApp={async () => {
+              const outcome = await promptInstall();
+              if (outcome === 'accepted') {
+                showToast(t('pwa.installedToast'), 'success');
+              }
+            }}
           />
 
         {/* Content Container */}
@@ -489,6 +511,36 @@ export default function App() {
         currentTab={currentTab}
         onOpenAssistant={() => handleTabChange('ai-assistant')}
       />
+
+      {/* iOS Safari Add-to-Home-Screen 2-Step Guide Modal */}
+      {showIosGuide && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-[#E8EFEC] p-6 max-w-sm w-full shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <BrandLogo size="md" />
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  {t('pwa.iosTitle')}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {t('pwa.iosSubtitle')}
+                </p>
+              </div>
+            </div>
+            <div className="space-y-2 text-xs text-slate-700 bg-[#F8FAF9] border border-[#E2EBE7] rounded-xl p-3.5">
+              <p className="font-semibold">{t('pwa.iosStep1')}</p>
+              <p className="font-semibold">{t('pwa.iosStep2')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowIosGuide(false)}
+              className="w-full py-2.5 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white text-xs font-bold transition"
+            >
+              {t('pwa.iosDone')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Toast Notification */}
       <Toast toast={toast} onClose={() => setToast(null)} />

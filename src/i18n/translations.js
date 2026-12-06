@@ -413,6 +413,15 @@ export const TRANSLATIONS = {
       ariaLabel: 'Open AI Assistant',
       dismiss: 'Dismiss',
     },
+    pwa: {
+      installApp: 'Install App',
+      iosTitle: 'Install Dokan Helper on iPhone / iPad',
+      iosSubtitle: 'Add this app to your Home Screen in 2 quick steps:',
+      iosStep1: '1. Tap the Share button at the bottom of Safari.',
+      iosStep2: '2. Scroll down and tap "Add to Home Screen".',
+      iosDone: 'Got It',
+      installedToast: 'Dokan Helper installed! Open it from your Home Screen.',
+    },
     voice: {
       requestingPermission: 'Requesting mic permission...',
       listening: 'Listening... Speak now',
@@ -891,6 +900,15 @@ export const TRANSLATIONS = {
       nudge: 'সাহায্য লাগবে? এআই সহকারীকে জিজ্ঞেস করুন',
       ariaLabel: 'এআই সহকারী খুলুন',
       dismiss: 'বন্ধ করুন',
+    },
+    pwa: {
+      installApp: 'অ্যাপ ইনস্টল করুন',
+      iosTitle: 'আইফোন / আইপ্যাডে দোকান হেল্পার ইনস্টল করুন',
+      iosSubtitle: 'মাত্র ২টি সহজ ধাপে হোম স্ক্রিনে যোগ করুন:',
+      iosStep1: '১. সাফারি ব্রাউজারের নিচের শেয়ার (Share) বাটনে ট্যাপ করুন।',
+      iosStep2: '২. নিচে স্ক্রল করে "Add to Home Screen" সিলেক্ট করুন।',
+      iosDone: 'বুঝেছি',
+      installedToast: 'দোকান হেল্পার ইনস্টল হয়েছে! হোম স্ক্রিন থেকে খুলুন।',
     },
     voice: {
       requestingPermission: 'মাইক্রোফোনের অনুমতি চাওয়া হচ্ছে...',

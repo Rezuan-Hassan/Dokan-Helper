@@ -9,6 +9,7 @@ import {
   LogOut,
   FileText,
   Settings,
+  Download,
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -22,6 +23,8 @@ export default function Sidebar({
   setIsMobileOpen,
   onSignOut,
   state,
+  canInstallApp = false,
+  onInstallApp,
 }) {
   const { t } = useLanguage();
   const { profile } = useShopProfile();
@@ -167,6 +170,17 @@ export default function Sidebar({
               <span className="font-bold text-amber-300">{formatTaka(totalDue)}</span>
             </div>
           </div>
+
+          {canInstallApp && onInstallApp && (
+            <button
+              type="button"
+              onClick={onInstallApp}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-white bg-[#10B981] hover:bg-[#16B381] rounded-xl shadow-xs transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{t('pwa.installApp')}</span>
+            </button>
+          )}
 
           {onSignOut && (
             <button

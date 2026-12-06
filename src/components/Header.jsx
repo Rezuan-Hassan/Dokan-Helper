@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, Bell, Cloud, CloudOff, LogOut, Globe, Store, Settings, ChevronDown } from 'lucide-react';
+import { Menu, Bell, Cloud, CloudOff, LogOut, Globe, Store, Settings, ChevronDown, Download } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 
@@ -12,6 +12,8 @@ export default function Header({
   inventory = [],
   customers = [],
   onNavigateTab,
+  canInstallApp = false,
+  onInstallApp,
 }) {
   const { lang, setLang, t } = useLanguage();
   const { profile } = useShopProfile();
@@ -85,8 +87,20 @@ export default function Header({
         <span className="font-mono font-semibold text-white">{timeStr}</span>
       </div>
 
-      {/* Right: Language Toggle (EN | বাংলা), Alerts Bell, Profile */}
+      {/* Right: Language Toggle (EN | বাংলা), Install Pill, Alerts Bell, Profile */}
       <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {canInstallApp && onInstallApp && (
+          <button
+            type="button"
+            onClick={onInstallApp}
+            className="sm:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#10B981] hover:bg-[#16B381] text-white text-[11px] font-bold shadow-xs transition"
+            title={t('pwa.installApp')}
+          >
+            <Download className="w-3 h-3" />
+            <span>{t('pwa.installApp')}</span>
+          </button>
+        )}
+
         {/* EN | বাংলা Segmented Pill */}
         <div
           className="inline-flex items-center bg-[#032E25] border border-white/15 rounded-full p-0.5 text-[11px] font-bold"
