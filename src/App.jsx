@@ -16,6 +16,7 @@ import AuthView from './components/AuthView';
 import Toast from './components/Toast';
 import FloatingAiHelper from './components/FloatingAiHelper';
 import ShopProfile from './components/ShopProfile';
+import ErrorBoundary from './components/ErrorBoundary';
 import { useLanguage } from './i18n/LanguageContext';
 import { ShopProfileProvider } from './context/ShopProfileContext';
 import { usePwaInstall } from './hooks/usePwaInstall';
@@ -38,7 +39,7 @@ import {
 } from './services/dokanApi';
 
 export default function App() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const {
     canShowInstall,
     showIosGuide,
@@ -427,7 +428,7 @@ export default function App() {
               <p className="text-xs font-medium text-slate-500">{t('cloudSynced')}...</p>
             </div>
           ) : (
-            <>
+            <ErrorBoundary resetKeys={[currentTab, lang]}>
               {currentTab === 'dashboard' && (
                 <DashboardView
                   state={state}
@@ -495,7 +496,7 @@ export default function App() {
                   onNotify={showToast}
                 />
               )}
-            </>
+            </ErrorBoundary>
           )}
         </main>
       </div>

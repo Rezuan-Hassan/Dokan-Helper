@@ -31,8 +31,10 @@ export default function Header({
   const ownerName = profile?.owner_name || shopInfo?.proprietor || emailPrefix || t('header.storeManager');
   const isSynced = syncStatus === 'synced';
 
-  const lowStockCount = inventory.filter((i) => i.stock <= i.lowStockThreshold).length;
-  const dueCount = customers.filter((c) => c.totalDue > 0).length;
+  const safeInventory = Array.isArray(inventory) ? inventory : [];
+  const safeCustomers = Array.isArray(customers) ? customers : [];
+  const lowStockCount = safeInventory.filter((i) => i && Number(i.stock || 0) <= Number(i.lowStockThreshold || 0)).length;
+  const dueCount = safeCustomers.filter((c) => c && Number(c.totalDue || 0) > 0).length;
   const totalAlerts = lowStockCount + dueCount;
 
   const locale = lang === 'bn' ? 'bn-BD' : 'en-US';

@@ -67,22 +67,27 @@ export default function DashboardView({
   const [cart, setCart] = useState([]);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
+  const safeInventory = Array.isArray(state?.inventory) ? state.inventory : [];
+  const safeCustomers = Array.isArray(state?.customersBaki) ? state.customersBaki : [];
+  const safeTransactions = Array.isArray(state?.transactions) ? state.transactions : [];
+  const safeTrends = Array.isArray(state?.weeklyTrends) ? state.weeklyTrends : [];
+
   const todayKey = new Date().toISOString().split('T')[0];
-  const todayTxs = (state.transactions || []).filter((tx) => tx.dateKey === todayKey);
-  const todayTrend = state.weeklyTrends?.[state.weeklyTrends.length - 1] || {
+  const todayTxs = safeTransactions.filter((tx) => tx && tx.dateKey === todayKey);
+  const todayTrend = safeTrends[safeTrends.length - 1] || {
     sales: 0,
     expenses: 0,
   };
-  const todaySales = round2(todayTrend.sales || 0);
-  const todayExpenses = round2(todayTrend.expenses || 0);
+  const todaySales = round2(todayTrend?.sales || 0);
+  const todayExpenses = round2(todayTrend?.expenses || 0);
   const todayItemProfit = round2(
     todayTxs
-      .filter((tx) => tx.type === 'sale' || tx.type === 'baki')
-      .reduce((sum, tx) => sum + hydrateTransactionForDisplay(tx, state.inventory || []).profit, 0)
+      .filter((tx) => tx && (tx.type === 'sale' || tx.type === 'baki'))
+      .reduce((sum, tx) => sum + hydrateTransactionForDisplay(tx, safeInventory).profit, 0)
   );
   const todayOperatingExpenses = round2(
     todayTxs
-      .filter((tx) => tx.type === 'expense' && tx.category !== 'Inventory Restock')
+      .filter((tx) => tx && tx.type === 'expense' && tx.category !== 'Inventory Restock')
       .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0)
   );
   const todayNetProfit =
@@ -90,13 +95,28 @@ export default function DashboardView({
       ? round2(todayItemProfit - todayOperatingExpenses)
       : round2(todaySales - todayExpenses);
   const marginPct = todaySales > 0 ? Math.round((todayNetProfit / todaySales) * 100) : 0;
-  const totalBaki = (state.customersBaki || []).reduce(
-    (sum, c) => sum + (c.totalDue || 0),
+  const totalBaki = safeCustomers.reduce(
+    (sum, c) => sum + (Number(c?.totalDue) || 0),
     0
   );
-  const pendingCustomersCount = (state.customersBaki || []).filter(
-    (c) => c.totalDue > 0
+  const pendingCustomersCount = safeCustomers.filter(
+    (c) => Number(c?.totalDue || 0) > 0
   ).length;
+
+  const chartData = useMemo(() => {
+    if (safeTrends.length > 0) {
+      return safeTrends.map((d, i) => ({
+        day: d?.day || `D${i + 1}`,
+        sales: Number.isFinite(Number(d?.sales)) ? Number(d.sales) : 0,
+        expenses: Number.isFinite(Number(d?.expenses)) ? Number(d.expenses) : 0,
+      }));
+    }
+    return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => ({
+      day,
+      sales: 0,
+      expenses: 0,
+    }));
+  }, [safeTrends]);
 
   // Live Top Products from real transactions (zero dummy data)
   const topProducts = useMemo(() => {
@@ -377,11 +397,11 @@ export default function DashboardView({
                 </div>
               </div>
 
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="h-56 w-full" style={{ width: '100%', height: 224, minWidth: 0 }}>
+                <ResponsiveContainer width="100%" height={224} minWidth={0} debounce={50}>
                   {chartType === 'area' ? (
                     <AreaChart
-                      data={state.weeklyTrends}
+                      data={chartData}
                       margin={{ top: 5, right: 5, left: -20, bottom: 0 }}
                     >
                       <defs>
@@ -428,7 +448,7 @@ export default function DashboardView({
                     </AreaChart>
                   ) : (
                     <BarChart
-                      data={state.weeklyTrends}
+                      data={chartData}
                       margin={{ top: 5, right: 5, left: -20, bottom: 0 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EEF2F0" />

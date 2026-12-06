@@ -347,8 +347,8 @@ export default function RevenueView({ state }) {
               <p className="text-xs font-medium">{t('revenue.noData')}</p>
             </div>
           ) : (
-            <div className="w-full h-64">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="w-full h-64" style={{ width: '100%', height: 256, minWidth: 0 }}>
+              <ResponsiveContainer width="100%" height={256} minWidth={0} debounce={50}>
                 {chartType === 'area' ? (
                   <AreaChart data={trendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                     <defs>

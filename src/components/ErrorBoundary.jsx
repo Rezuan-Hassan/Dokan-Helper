@@ -1,19 +1,59 @@
 import React from 'react';
-import { RefreshCw, AlertTriangle } from 'lucide-react';
+import { RefreshCw, AlertTriangle, RotateCcw } from 'lucide-react';
 
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = {
+      hasError: false,
+      error: null,
+      errorMessage: '',
+    };
+    this.lastAutoRecoverAt = 0;
+    this.autoRecoverTimer = null;
   }
 
   static getDerivedStateFromError(error) {
-    return { hasError: true, error };
+    return {
+      hasError: true,
+      error,
+      errorMessage: String(error?.message || error || 'Unknown render error'),
+    };
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error('Uncaught UI error:', error, errorInfo);
+    console.error('UI ErrorBoundary caught:', error, errorInfo);
+
+    const now = Date.now();
+    // 1-time silent auto-recovery if no crash occurred in the last 5 seconds
+    if (now - this.lastAutoRecoverAt > 5000) {
+      this.lastAutoRecoverAt = now;
+      clearTimeout(this.autoRecoverTimer);
+      this.autoRecoverTimer = setTimeout(() => {
+        this.setState({ hasError: false, error: null, errorMessage: '' });
+      }, 60);
+    }
   }
+
+  componentDidUpdate(prevProps) {
+    if (!this.state.hasError) return;
+    const prevKeys = Array.isArray(prevProps.resetKeys) ? prevProps.resetKeys : [];
+    const nextKeys = Array.isArray(this.props.resetKeys) ? this.props.resetKeys : [];
+    const changed =
+      prevKeys.length !== nextKeys.length ||
+      nextKeys.some((k, i) => k !== prevKeys[i]);
+    if (changed) {
+      this.setState({ hasError: false, error: null, errorMessage: '' });
+    }
+  }
+
+  componentWillUnmount() {
+    clearTimeout(this.autoRecoverTimer);
+  }
+
+  handleTryAgain = () => {
+    this.setState({ hasError: false, error: null, errorMessage: '' });
+  };
 
   handleReload = () => {
     window.location.reload();
@@ -49,18 +89,40 @@ export default class ErrorBoundary extends React.Component {
             </h2>
             <p className="text-xs text-slate-500 leading-relaxed">
               {isBn
-                ? 'পৃষ্ঠাটি রিলোড করলে সবকিছু আবার স্বাভাবিকভাবে কাজ করবে। আপনার সংরক্ষিত ডেটা নিরাপদ আছে।'
-                : 'Reloading the app will restore your session cleanly. Your saved shop data is safe.'}
+                ? 'আবার চেষ্টা করুন বা পৃষ্ঠাটি রিলোড করুন। আপনার সংরক্ষিত ডেটা নিরাপদ আছে।'
+                : 'Click Try Again or reload the app to restore your view cleanly. Your saved shop data is safe.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={this.handleReload}
-            className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white text-xs font-bold shadow-xs transition"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>{isBn ? 'অ্যাপ রিলোড করুন' : 'Reload App'}</span>
-          </button>
+
+          {this.state.errorMessage && (
+            <details className="text-left bg-[#F8FAF9] border border-[#E2EBE7] rounded-xl p-2.5 text-[11px] text-slate-600">
+              <summary className="cursor-pointer font-semibold text-slate-700">
+                {isBn ? 'বিস্তারিত তথ্য' : 'Technical details'}
+              </summary>
+              <p className="mt-1.5 font-mono break-words text-rose-700">
+                {this.state.errorMessage}
+              </p>
+            </details>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={this.handleTryAgain}
+              className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-[#E2EBE7] text-xs font-bold transition"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{isBn ? 'আবার চেষ্টা করুন' : 'Try Again'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={this.handleReload}
+              className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white text-xs font-bold shadow-xs transition"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>{isBn ? 'অ্যাপ রিলোড করুন' : 'Reload App'}</span>
+            </button>
+          </div>
         </div>
       </div>
     );

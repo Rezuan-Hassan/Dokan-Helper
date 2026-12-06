@@ -32,11 +32,15 @@ export default function Sidebar({
   const shopDisplayName = profile?.shop_name || state.shopInfo?.name || t('appName');
   const ownerDisplayName = profile?.owner_name || state.shopInfo?.proprietor || t('cloudSynced');
 
-  const lowStockCount = (state.inventory || []).filter(
-    (i) => i.stock <= i.lowStockThreshold
+  const safeInventory = Array.isArray(state?.inventory) ? state.inventory : [];
+  const safeCustomers = Array.isArray(state?.customersBaki) ? state.customersBaki : [];
+  const safeTrends = Array.isArray(state?.weeklyTrends) ? state.weeklyTrends : [];
+
+  const lowStockCount = safeInventory.filter(
+    (i) => i && Number(i.stock || 0) <= Number(i.lowStockThreshold || 0)
   ).length;
-  const dueCount = (state.customersBaki || []).filter(
-    (c) => c.totalDue > 0
+  const dueCount = safeCustomers.filter(
+    (c) => c && Number(c.totalDue || 0) > 0
   ).length;
 
   const mainNav = [
@@ -53,12 +57,12 @@ export default function Sidebar({
     { id: 'docs', label: t('nav.docs'), icon: FileText },
   ];
 
-  const totalDue = (state.customersBaki || []).reduce(
-    (sum, c) => sum + (c.totalDue || 0),
+  const totalDue = safeCustomers.reduce(
+    (sum, c) => sum + (Number(c?.totalDue) || 0),
     0
   );
   const todaySales =
-    state.weeklyTrends?.[state.weeklyTrends.length - 1]?.sales || 0;
+    safeTrends[safeTrends.length - 1]?.sales || 0;
 
   const renderNavItem = (item) => {
     const Icon = item.icon;
