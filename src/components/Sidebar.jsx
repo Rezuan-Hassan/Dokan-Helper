@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import BrandLogo from './BrandLogo';
 
 export default function Sidebar({
   currentTab,
@@ -110,11 +111,7 @@ export default function Sidebar({
         {/* Brand Header */}
         <div className="px-5 py-4 border-b border-white/10">
           <div className="flex items-center gap-3">
-            <img
-              src="/logo.jpeg"
-              alt={t('appName')}
-              className="w-9 h-9 rounded-xl object-cover shadow-sm border border-white/20 shrink-0"
-            />
+            <BrandLogo size="md" />
             <div className="min-w-0">
               <div className="font-bold text-white text-[15px] tracking-tight truncate">
                 {state.shopInfo?.name || t('appName')}

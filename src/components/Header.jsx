@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, Bell, Cloud, CloudOff, LogOut, Globe } from 'lucide-react';
+import { Menu, Bell, Cloud, CloudOff, LogOut, Globe, Store } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 
 export default function Header({
@@ -168,11 +168,9 @@ export default function Header({
 
         {/* Shop / User Profile Badge */}
         <div className="flex items-center gap-2 pl-2 border-l border-white/15">
-          <img
-            src="/logo.jpeg"
-            alt={shopName}
-            className="w-8 h-8 rounded-full object-cover border-2 border-emerald-400/70 shrink-0"
-          />
+          <div className="w-8 h-8 rounded-full bg-[#10B981]/25 border border-emerald-400/50 text-emerald-200 flex items-center justify-center shrink-0">
+            <Store className="w-4 h-4" />
+          </div>
           <div className="hidden sm:block text-left leading-tight">
             <div className="text-xs font-bold text-white max-w-[130px] truncate">
               {shopName}

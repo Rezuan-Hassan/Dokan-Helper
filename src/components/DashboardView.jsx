@@ -28,6 +28,7 @@ import {
 } from 'recharts';
 import { formatTaka } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { ProductBadgeIcon, getTransactionIconMeta } from '../utils/productIconMapper';
 
 function CustomTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
@@ -436,19 +437,13 @@ export default function DashboardView({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {topProducts.map((prod, idx) => (
+                  {topProducts.map((prod) => (
                     <div
                       key={prod.name}
                       className="flex items-center justify-between gap-3 py-1.5"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                            pastelCircles[idx % pastelCircles.length]
-                          }`}
-                        >
-                          <Package className="w-4 h-4" />
-                        </div>
+                        <ProductBadgeIcon name={prod.name} size="md" />
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-slate-800 truncate">
                             {prod.name}
@@ -492,10 +487,8 @@ export default function DashboardView({
               ) : (
                 <div className="divide-y divide-slate-100">
                   {state.transactions.slice(0, 5).map((tx) => {
-                    const isCash = tx.paymentMethod === 'Cash';
-                    const isDigital =
-                      tx.paymentMethod === 'bKash' || tx.paymentMethod === 'Nagad';
                     const isDue = tx.type === 'baki' || (tx.dueAmount && tx.dueAmount > 0);
+                    const { Icon: TxIcon, badgeClass } = getTransactionIconMeta(tx);
                     return (
                       <div
                         key={tx.id}
@@ -503,21 +496,9 @@ export default function DashboardView({
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <div
-                            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                              isCash
-                                ? 'bg-emerald-50 text-emerald-600'
-                                : isDigital
-                                ? 'bg-sky-50 text-sky-600'
-                                : 'bg-amber-50 text-amber-600'
-                            }`}
+                            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${badgeClass}`}
                           >
-                            {isCash ? (
-                              <Banknote className="w-4 h-4" />
-                            ) : isDigital ? (
-                              <Smartphone className="w-4 h-4" />
-                            ) : (
-                              <CreditCard className="w-4 h-4" />
-                            )}
+                            <TxIcon className="w-4 h-4" />
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-slate-800 truncate">
@@ -688,23 +669,26 @@ export default function DashboardView({
           {/* Quick Add Product Grid */}
           {filteredProducts.length > 0 && (
             <div className="grid grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
-              {filteredProducts.map((item) => (
+                  {filteredProducts.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => addToCart(item)}
-                  className="text-left p-2.5 rounded-xl border border-[#E8EFEC] hover:border-[#10B981] hover:bg-emerald-50/40 transition group"
+                  className="text-left p-2.5 rounded-xl border border-[#E8EFEC] hover:border-[#10B981] hover:bg-emerald-50/40 transition group flex items-start gap-2"
                 >
-                  <div className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-800">
-                    {item.name}
-                  </div>
-                  <div className="flex items-center justify-between mt-1 text-[11px]">
-                    <span className="font-bold text-[#10B981]">
-                      {formatTaka(item.sellingPrice || item.costPrice)}
-                    </span>
-                    <span className="text-slate-400">
-                      {item.stock} {item.unit}
-                    </span>
+                  <ProductBadgeIcon name={item.name} category={item.category} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-800">
+                      {item.name}
+                    </div>
+                    <div className="flex items-center justify-between mt-1 text-[11px]">
+                      <span className="font-bold text-[#10B981]">
+                        {formatTaka(item.sellingPrice || item.costPrice)}
+                      </span>
+                      <span className="text-slate-400">
+                        {item.stock} {item.unit}
+                      </span>
+                    </div>
                   </div>
                 </button>
               ))}
@@ -728,10 +712,12 @@ export default function DashboardView({
                     key={c.matchedItemId}
                     className="p-2.5 rounded-xl bg-[#F8FAF9] border border-[#E8EFEC] flex items-center justify-between gap-2"
                   >
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-800 truncate">
-                        {c.item_name}
-                      </div>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ProductBadgeIcon name={c.item_name} size="sm" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 truncate">
+                          {c.item_name}
+                        </div>
                       <div className="flex items-center gap-1.5 mt-1">
                         <button
                           type="button"
@@ -750,6 +736,7 @@ export default function DashboardView({
                         >
                           <Plus className="w-3 h-3" />
                         </button>
+                      </div>
                       </div>
                     </div>
 

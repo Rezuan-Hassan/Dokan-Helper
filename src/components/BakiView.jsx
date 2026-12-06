@@ -21,6 +21,7 @@ import {
 import { formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, buildBakiWhatsAppUrl, isValidBdPhone } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
+import { CustomerAvatar } from '../utils/productIconMapper';
 
 export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
   const { t } = useLanguage();
@@ -205,8 +206,10 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <CustomerAvatar name={cust.customerName} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-bold text-slate-800 text-sm">{cust.customerName}</span>
                       {isCleared ? (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 flex items-center gap-1">
@@ -303,6 +306,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                         <span>{cust.address}</span>
                       </div>
                     )}
+                    </div>
                   </div>
 
                   <div className="text-right shrink-0">

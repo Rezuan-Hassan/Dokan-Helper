@@ -18,6 +18,7 @@ import {
 import { compressImageFile } from '../utils/imageCompress';
 import { scanBulkDocument } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { ProductBadgeIcon, CustomerAvatar } from '../utils/productIconMapper';
 
 const MODE_OPTIONS = [
   { id: 'auto', labelKey: 'bulk.modeAuto', icon: Sparkles, descKey: 'bulk.modeAutoDesc' },
@@ -532,13 +533,16 @@ export default function BulkPhotoImporter({
                             {activeMode === 'baki_khata' && (
                               <>
                                 <td className="p-1.5">
-                                  <input
-                                    type="text"
-                                    value={row.customer_name || ''}
-                                    onChange={(e) => updateRow(row._uid, 'customer_name', e.target.value)}
-                                    placeholder="Customer name"
-                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 outline-none"
-                                  />
+                                  <div className="flex items-center gap-1.5">
+                                    <CustomerAvatar name={row.customer_name} size="sm" />
+                                    <input
+                                      type="text"
+                                      value={row.customer_name || ''}
+                                      onChange={(e) => updateRow(row._uid, 'customer_name', e.target.value)}
+                                      placeholder="Customer name"
+                                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 outline-none"
+                                    />
+                                  </div>
                                 </td>
                                 <td className="p-1.5">
                                   <input
@@ -573,13 +577,16 @@ export default function BulkPhotoImporter({
                             {activeMode === 'wholesale_memo' && (
                               <>
                                 <td className="p-1.5">
-                                  <input
-                                    type="text"
-                                    value={row.item_name || ''}
-                                    onChange={(e) => updateRow(row._uid, 'item_name', e.target.value)}
-                                    placeholder="Item name"
-                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 outline-none"
-                                  />
+                                  <div className="flex items-center gap-1.5">
+                                    <ProductBadgeIcon name={row.item_name} size="sm" />
+                                    <input
+                                      type="text"
+                                      value={row.item_name || ''}
+                                      onChange={(e) => updateRow(row._uid, 'item_name', e.target.value)}
+                                      placeholder="Item name"
+                                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 outline-none"
+                                    />
+                                  </div>
                                 </td>
                                 <td className="p-1.5">
                                   <input
@@ -635,13 +642,16 @@ export default function BulkPhotoImporter({
                             {activeMode === 'sales_sheet' && (
                               <>
                                 <td className="p-1.5">
-                                  <input
-                                    type="text"
-                                    value={row.item_name || ''}
-                                    onChange={(e) => updateRow(row._uid, 'item_name', e.target.value)}
-                                    placeholder="Item name"
-                                    className="w-full px-2 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 outline-none"
-                                  />
+                                  <div className="flex items-center gap-1.5">
+                                    <ProductBadgeIcon name={row.item_name} size="sm" />
+                                    <input
+                                      type="text"
+                                      value={row.item_name || ''}
+                                      onChange={(e) => updateRow(row._uid, 'item_name', e.target.value)}
+                                      placeholder="Item name"
+                                      className="w-full px-2 py-1.5 rounded-lg border border-slate-200 focus:border-emerald-500 outline-none"
+                                    />
+                                  </div>
                                 </td>
                                 <td className="p-1.5">
                                   <input

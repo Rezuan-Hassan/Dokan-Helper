@@ -3,6 +3,7 @@ import { Plus, X, AlertCircle } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { isValidBdPhone } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
+import { ProductBadgeIcon } from '../utils/productIconMapper';
 
 export default function CartItemsEditor({
   type = 'sale',
@@ -202,14 +203,17 @@ export default function CartItemsEditor({
               ) : (
                 <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-white p-2 rounded-xl border border-slate-200/70 text-xs">
                   <div className="col-span-12 sm:col-span-4">
-                    <input
-                      type="text"
-                      disabled={disabled}
-                      placeholder="Item name"
-                      value={item.item_name || ''}
-                      onChange={(e) => handleItemField(idx, 'item_name', e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-medium text-slate-800 disabled:opacity-70"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <ProductBadgeIcon name={item.item_name} size="sm" />
+                      <input
+                        type="text"
+                        disabled={disabled}
+                        placeholder={t('hitl.itemNamePh')}
+                        value={item.item_name || ''}
+                        onChange={(e) => handleItemField(idx, 'item_name', e.target.value)}
+                        className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-medium text-slate-800 disabled:opacity-70"
+                      />
+                    </div>
                   </div>
                   <div className="col-span-3 sm:col-span-2">
                     <input

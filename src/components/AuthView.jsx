@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useLanguage } from '../i18n/LanguageContext';
+import BrandLogo from './BrandLogo';
 
 export default function AuthView({ onAuthSuccess, onOpenDocs }) {
   const { lang, setLang, t } = useLanguage();
@@ -112,11 +113,7 @@ export default function AuthView({ onAuthSuccess, onOpenDocs }) {
 
         {/* Brand Logo */}
         <div className="relative z-10 flex items-center gap-3">
-          <img
-            src="/logo.jpeg"
-            alt={t('appName')}
-            className="w-11 h-11 rounded-2xl object-cover border border-white/20 shadow-md"
-          />
+          <BrandLogo size="lg" />
           <div>
             <div className="text-lg font-extrabold tracking-tight text-white">
               {t('appName')}
@@ -181,11 +178,7 @@ export default function AuthView({ onAuthSuccess, onOpenDocs }) {
         <div className="w-full max-w-md flex items-center justify-between lg:justify-end mb-5">
           {/* Mobile Brand Pill */}
           <div className="flex lg:hidden items-center gap-2">
-            <img
-              src="/logo.jpeg"
-              alt={t('appName')}
-              className="w-9 h-9 rounded-xl object-cover border border-emerald-200 shadow-xs"
-            />
+            <BrandLogo size="sm" />
             <span className="font-extrabold text-slate-900 text-base">{t('appName')}</span>
           </div>
 

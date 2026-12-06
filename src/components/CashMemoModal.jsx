@@ -1,8 +1,9 @@
 import React from 'react';
-import { X, Printer, MessageCircle, Copy, Store } from 'lucide-react';
+import { X, Printer, MessageCircle, Copy } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { formatBdPhoneForWhatsApp } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
+import BrandLogo from './BrandLogo';
 
 export default function CashMemoModal({
   isOpen,
@@ -140,8 +141,8 @@ export default function CashMemoModal({
         <div id="cash-memo-print-area" className="p-6 space-y-4 font-sans text-slate-800">
           {/* Shop Header */}
           <div className="text-center border-b border-dashed border-slate-300 pb-4">
-            <div className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 mb-1.5 print:hidden">
-              <Store className="w-4 h-4" />
+            <div className="inline-flex items-center justify-center mb-2 print:hidden">
+              <BrandLogo size="md" />
             </div>
             <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">
               {shopName}

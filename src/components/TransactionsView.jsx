@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { formatTaka, exportTransactionsCsv } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { getTransactionIconMeta, CustomerAvatar } from '../utils/productIconMapper';
 
 export default function TransactionsView({ state, onViewCashMemo }) {
   const { t } = useLanguage();
@@ -208,7 +209,9 @@ export default function TransactionsView({ state, onViewCashMemo }) {
                   </td>
                 </tr>
               ) : (
-                filteredList.map((tx) => (
+                filteredList.map((tx) => {
+                  const { Icon: TxIcon, badgeClass } = getTransactionIconMeta(tx);
+                  return (
                   <tr key={tx.id} className="hover:bg-[#F8FAF9] transition">
                     <td className="py-3 px-3 text-slate-400 text-[11px] whitespace-nowrap">
                       {tx.timestamp}
@@ -233,10 +236,22 @@ export default function TransactionsView({ state, onViewCashMemo }) {
                       </span>
                     </td>
                     <td className="py-3 px-3">
-                      <div className="font-semibold text-slate-800">{tx.description}</div>
+                      <div className="flex items-center gap-2.5">
+                        <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${badgeClass}`}>
+                          <TxIcon className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="font-semibold text-slate-800">{tx.description}</div>
+                      </div>
                     </td>
                     <td className="py-3 px-3 text-slate-600 font-medium">
-                      {tx.customer || '—'}
+                      {tx.customer && tx.customer !== 'Walk-in Customer' ? (
+                        <div className="flex items-center gap-2">
+                          <CustomerAvatar name={tx.customer} size="sm" />
+                          <span>{tx.customer}</span>
+                        </div>
+                      ) : (
+                        <span>{tx.customer || '—'}</span>
+                      )}
                     </td>
                     <td className="py-3 px-3">
                       <span
@@ -279,7 +294,8 @@ export default function TransactionsView({ state, onViewCashMemo }) {
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { formatTaka, exportInventoryCsv } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { ProductBadgeIcon } from '../utils/productIconMapper';
 
 export default function InventoryView({
   state,
@@ -246,9 +247,7 @@ export default function InventoryView({
                     <tr key={item.id} className="hover:bg-[#F8FAF9] transition">
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center font-bold text-xs shrink-0">
-                            {item.name.charAt(0).toUpperCase()}
-                          </div>
+                          <ProductBadgeIcon name={item.name} category={item.category} size="md" />
                           <div>
                             <div className="font-bold text-slate-800">{item.name}</div>
                             <div className="text-[11px] text-slate-400">SKU: {item.sku}</div>
