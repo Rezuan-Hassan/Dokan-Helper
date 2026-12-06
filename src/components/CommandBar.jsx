@@ -1,7 +1,9 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Mic, MicOff, Sparkles, Send, Upload, Loader2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useMobileVoiceCapture } from '../hooks/useMobileVoiceCapture';
+
+const COMMAND_DRAFT_KEY = 'dokan_draft_command';
 
 export default function CommandBar({
   onCommandSubmit,
@@ -10,9 +12,27 @@ export default function CommandBar({
   isProcessing,
 }) {
   const { t, lang } = useLanguage();
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(() => {
+    try {
+      return sessionStorage.getItem(COMMAND_DRAFT_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [speechLang, setSpeechLang] = useState(lang === 'bn' ? 'bn-BD' : 'en-US');
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      if (input) {
+        sessionStorage.setItem(COMMAND_DRAFT_KEY, input);
+      } else {
+        sessionStorage.removeItem(COMMAND_DRAFT_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [input]);
 
   const {
     isListening,
@@ -28,6 +48,9 @@ export default function CommandBar({
     onTranscript: (transcript) => {
       if (!transcript) return;
       setInput('');
+      try {
+        sessionStorage.removeItem(COMMAND_DRAFT_KEY);
+      } catch {}
       onCommandSubmit(transcript);
     },
   });
@@ -39,6 +62,9 @@ export default function CommandBar({
     if (isListening) stopCapture();
     onCommandSubmit(combined);
     setInput('');
+    try {
+      sessionStorage.removeItem(COMMAND_DRAFT_KEY);
+    } catch {}
   };
 
   const handleFileChange = (e) => {

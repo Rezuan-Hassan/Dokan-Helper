@@ -467,8 +467,27 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const [selectedModelId, setSelectedModelId] = useState('gemini-3.5-flash-lite');
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
 
-  // Composer & Voice state
-  const [input, setInput] = useState('');
+  // Composer & Voice state (persisted across app/tab switches)
+  const AI_CHAT_DRAFT_KEY = 'dokan_draft_ai_chat';
+  const [input, setInput] = useState(() => {
+    try {
+      return sessionStorage.getItem(AI_CHAT_DRAFT_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (input) {
+        sessionStorage.setItem(AI_CHAT_DRAFT_KEY, input);
+      } else {
+        sessionStorage.removeItem(AI_CHAT_DRAFT_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [input]);
   const [isSending, setIsSending] = useState(false);
   const [savingMsgId, setSavingMsgId] = useState(null);
   const [voiceLang, setVoiceLang] = useState('bn-BD');
@@ -556,6 +575,9 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
     if (!text || isSending) return;
 
     setInput('');
+    try {
+      sessionStorage.removeItem(AI_CHAT_DRAFT_KEY);
+    } catch {}
     setIsSending(true);
 
     const userMsg = {

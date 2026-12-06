@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import CommandBar from './components/CommandBar';
@@ -94,7 +94,10 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Initialize Supabase Auth Session & Listener
+  const activeUserIdRef = useRef(null);
+  const loadedForUserIdRef = useRef(null);
+
+  // Initialize Supabase Auth Session & Listener (resilient to tab-resume TOKEN_REFRESHED)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
       setAuthLoading(false);
@@ -105,14 +108,32 @@ export default function App() {
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!mounted) return;
-      setUser(session?.user || null);
+      const initialUser = session?.user || null;
+      activeUserIdRef.current = initialUser?.id || null;
+      setUser(initialUser);
       setAuthLoading(false);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
-      setUser(session?.user || null);
-      if (!session?.user) {
+      const nextUser = session?.user || null;
+      const nextId = nextUser?.id || null;
+
+      // Never unmount or clear data on background token refreshes or duplicate SIGNED_IN for same user
+      if (
+        event === 'TOKEN_REFRESHED' ||
+        ((event === 'SIGNED_IN' || event === 'USER_UPDATED') &&
+          nextId &&
+          activeUserIdRef.current === nextId)
+      ) {
+        return;
+      }
+
+      activeUserIdRef.current = nextId;
+      setUser(nextUser);
+
+      if (event === 'SIGNED_OUT' || (!nextUser && event !== 'INITIAL_SESSION')) {
+        loadedForUserIdRef.current = null;
         setState(createEmptyDokanState());
       }
     });
@@ -123,24 +144,29 @@ export default function App() {
     };
   }, []);
 
-  // Fetch user's live shop data whenever user authenticates
+  // Fetch user's live shop data strictly when user.id changes (never on tab refocus)
+  const currentUserId = user?.id || null;
   useEffect(() => {
-    if (!user) return;
+    if (!currentUserId) return;
     let mounted = true;
-    setDataLoading(true);
+    const isInitialLoadForUser = loadedForUserIdRef.current !== currentUserId;
+    if (isInitialLoadForUser) {
+      setDataLoading(true);
+    }
     fetchDokanState(user)
       .then(({ state: loadedState, syncStatus: status }) => {
         if (!mounted) return;
+        loadedForUserIdRef.current = currentUserId;
         setState(loadedState);
         setSyncStatus(status);
       })
       .finally(() => {
-        if (mounted) setDataLoading(false);
+        if (mounted && isInitialLoadForUser) setDataLoading(false);
       });
     return () => {
       mounted = false;
     };
-  }, [user]);
+  }, [currentUserId]);
 
   const showToast = (message, type = 'success', extra = {}) => {
     setToast({ message, type, ...extra });

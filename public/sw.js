@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dokan-helper-v2';
+const CACHE_NAME = 'dokan-helper-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -35,7 +35,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first with offline cache fallback for navigation & static assets
+  // Never aggressively cache HTML/navigation requests so deployments never serve stale chunk hashes
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
+    event.respondWith(
+      fetch(request).catch(() => caches.match('/'))
+    );
+    return;
+  }
+
+  // Network-first with offline cache fallback for static assets
   event.respondWith(
     fetch(request)
       .then((response) => {
@@ -45,6 +53,6 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('/')))
+      .catch(() => caches.match(request))
   );
 });
