@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
+import { calculateTransactionTotals } from '../utils/calculations';
 import { useLanguage } from '../i18n/LanguageContext';
 import CartItemsEditor from './CartItemsEditor';
 
@@ -68,31 +69,21 @@ export default function HitlConfirmationModal({
             line_total: Number(p.total_amount ?? p.amount ?? 0),
           }];
 
-      const initialItems = rawItems.map((it) => {
-        const q = Number(it.quantity) || 1;
-        const up = Number(it.unit_price ?? it.unitPrice) || 0;
-        const bp = Number(it.buy_price ?? it.buyPrice ?? (initialType === 'restock' ? up : 0)) || 0;
-        const sp = Number(it.sell_price ?? it.sellPrice ?? (initialType === 'sale' ? up : 0)) || 0;
-        const lt = initialType === 'restock' && bp > 0
-          ? Math.round(q * bp)
-          : (Number(it.line_total ?? it.lineTotal) || 0);
-        return {
-          ...it,
-          quantity: q,
-          unit: it.unit || 'kg',
-          buy_price: bp,
-          sell_price: sp,
-          unit_price: up || (initialType === 'restock' ? bp : sp),
-          line_total: lt,
-        };
-      });
-
-      const itemsSum = initialItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0);
-      const totalAmt = itemsSum > 0 ? itemsSum : Number(p.total_amount ?? p.amount ?? 0);
-      const paidAmt = initialType === 'restock' || initialType === 'expense'
-        ? totalAmt
-        : Number(p.paid_amount ?? (initialType === 'baki_add' ? 0 : totalAmt));
-      const dueAmt = initialType === 'restock' || initialType === 'expense' ? 0 : Math.max(0, totalAmt - paidAmt);
+      const calculated = calculateTransactionTotals(
+        {
+          type: initialType,
+          items: rawItems,
+          total_amount: p.total_amount ?? p.amount ?? 0,
+          paid_amount: p.paid_amount ?? (initialType === 'baki_add' ? 0 : undefined),
+          due_amount: p.due_amount ?? 0,
+          payment_method: p.paymentMethod || (initialType === 'baki_add' ? 'Baki' : 'Cash'),
+        },
+        inventoryList
+      );
+      const initialItems = calculated.items;
+      const totalAmt = calculated.total_amount;
+      const paidAmt = calculated.paid_amount;
+      const dueAmt = calculated.due_amount;
 
       const custNameVal = p.customerName || (initialType === 'expense' ? 'Operating Expense' : 'Walk-in Customer');
       const matchedCust = bakiList.find(
@@ -169,6 +160,11 @@ export default function HitlConfirmationModal({
     matchedCustomerObj &&
     customerRisk &&
     (customerRisk.level === 'High Risk' || customerRisk.level === 'Slow Payer' || Number(matchedCustomerObj.totalDue) > 0);
+
+  const hasMissingSalePrice =
+    (formData.type === 'sale' || formData.type === 'baki_add') &&
+    (Number(formData.total_amount) <= 0 ||
+      (Array.isArray(formData.items) && formData.items.some((it) => Number(it.line_total) <= 0)));
 
   const missingRequiredBakiInfo =
     (formData.type === 'sale' || formData.type === 'baki_add') &&
@@ -381,7 +377,7 @@ export default function HitlConfirmationModal({
             </button>
             <button
               type="submit"
-              disabled={missingRequiredBakiInfo}
+              disabled={missingRequiredBakiInfo || hasMissingSalePrice}
               className="px-5 py-2 rounded-xl text-xs font-bold bg-[#10B981] hover:bg-[#16B381] disabled:bg-slate-300 disabled:cursor-not-allowed text-white shadow-xs flex items-center gap-1.5 transition active:scale-95"
             >
               <CheckCircle className="w-3.5 h-3.5" />

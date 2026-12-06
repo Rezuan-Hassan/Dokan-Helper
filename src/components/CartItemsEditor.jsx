@@ -4,6 +4,7 @@ import { formatTaka } from '../services/dokanApi';
 import { isValidBdPhone } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
 import { ProductBadgeIcon } from '../utils/productIconMapper';
+import { findInventoryMatch, round2 } from '../utils/calculations';
 
 export default function CartItemsEditor({
   type = 'sale',
@@ -41,6 +42,10 @@ export default function CartItemsEditor({
     dueAmount > 0 &&
     (!customerName || customerName.trim() === '' || customerName.trim().toLowerCase() === 'walk-in customer');
   const needsPhone = isSaleOrBaki && dueAmount > 0 && !isValidBdPhone(customerPhone);
+  const hasMissingPrice =
+    showItems &&
+    isSaleOrBaki &&
+    items.some((it) => Number(it.line_total) <= 0);
 
   const handleItemField = (idx, field, val) => {
     const next = items.map((item, i) => {
@@ -52,23 +57,28 @@ export default function CartItemsEditor({
         const bp = Number(field === 'buy_price' ? val : updated.buy_price) || 0;
         if (field === 'quantity' || field === 'buy_price') {
           updated.unit_price = bp;
-          updated.line_total = Math.round(q * bp);
+          updated.line_total = round2(q * bp);
         }
       } else {
         if (field === 'quantity' || field === 'unit_price') {
           const q = Number(field === 'quantity' ? val : updated.quantity) || 0;
           const p = Number(field === 'unit_price' ? val : updated.unit_price) || 0;
-          updated.line_total = Math.round(q * p);
+          updated.line_total = round2(q * p);
         } else if (field === 'line_total') {
           const q = Number(updated.quantity) || 1;
           const lt = Number(val) || 0;
-          if (q > 0) updated.unit_price = Math.round((lt / q) * 100) / 100;
+          if (q > 0) updated.unit_price = round2(lt / q);
         }
       }
 
       if (field === 'item_name' && inventoryList.length > 0) {
-        const match = inventoryList.find(inv => inv.name.trim().toLowerCase() === String(val).trim().toLowerCase());
+        const match = findInventoryMatch(String(val), null, inventoryList);
         updated.matchedItemId = match ? match.id : null;
+        if (match && !isRestock && Number(updated.unit_price) === 0 && Number(match.sellingPrice) > 0) {
+          updated.unit = updated.unit || match.unit || 'pcs';
+          updated.unit_price = Number(match.sellingPrice);
+          updated.line_total = round2((Number(updated.quantity) || 1) * Number(match.sellingPrice));
+        }
       }
       return updated;
     });
@@ -247,7 +257,11 @@ export default function CartItemsEditor({
                       title="Unit price"
                       value={item.unit_price ?? 0}
                       onChange={(e) => handleItemField(idx, 'unit_price', e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-700 disabled:opacity-70"
+                      className={`w-full px-2 py-1 rounded-lg border bg-slate-50/50 text-slate-700 disabled:opacity-70 ${
+                        isSaleOrBaki && Number(item.line_total) <= 0
+                          ? 'border-amber-400 ring-1 ring-amber-200'
+                          : 'border-slate-200'
+                      }`}
                     />
                   </div>
                   <div className="col-span-3 sm:col-span-2 flex items-center gap-1">
@@ -259,7 +273,11 @@ export default function CartItemsEditor({
                       title="Line total"
                       value={item.line_total ?? 0}
                       onChange={(e) => handleItemField(idx, 'line_total', e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-bold text-slate-900 disabled:opacity-70"
+                      className={`w-full px-2 py-1 rounded-lg border bg-slate-50/50 font-bold text-slate-900 disabled:opacity-70 ${
+                        isSaleOrBaki && Number(item.line_total) <= 0
+                          ? 'border-amber-400 ring-1 ring-amber-200'
+                          : 'border-slate-200'
+                      }`}
                     />
                     {!disabled && items.length > 1 && (
                       <button
@@ -276,6 +294,12 @@ export default function CartItemsEditor({
               );
             })}
           </div>
+          {hasMissingPrice && (
+            <div className="flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>{t('hitl.missingPriceWarn')}</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -355,6 +379,12 @@ export default function CartItemsEditor({
               <option value="Nagad">Nagad</option>
             </select>
           </div>
+          {hasMissingPrice && (
+            <div className="flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>{t('hitl.missingPriceWarn')}</span>
+            </div>
+          )}
         </div>
       )}
 

@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { Mic, MicOff, Sparkles, Send, Upload, Loader2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useMobileVoiceCapture } from '../hooks/useMobileVoiceCapture';
 
 export default function CommandBar({
   onCommandSubmit,
@@ -10,134 +11,34 @@ export default function CommandBar({
 }) {
   const { t, lang } = useLanguage();
   const [input, setInput] = useState('');
-  const [isListening, setIsListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(true);
   const [speechLang, setSpeechLang] = useState(lang === 'bn' ? 'bn-BD' : 'en-US');
-  const [interimTranscript, setInterimTranscript] = useState('');
-  const [speechError, setSpeechError] = useState('');
-
-  const recognitionRef = useRef(null);
   const fileInputRef = useRef(null);
-  const isListeningRef = useRef(false);
-  const inputRef = useRef('');
-  const interimRef = useRef('');
 
-  useEffect(() => {
-    inputRef.current = input;
-  }, [input]);
-
-  useEffect(() => {
-    interimRef.current = interimTranscript;
-  }, [interimTranscript]);
-
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setSpeechSupported(false);
-    }
-    return () => {
-      isListeningRef.current = false;
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // ignore
-        }
-      }
-    };
-  }, []);
-
-  const startVoice = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setSpeechError('Speech recognition is not supported in this browser.');
-      return;
-    }
-
-    setSpeechError('');
-    isListeningRef.current = true;
-    setIsListening(true);
-
-    const recognition = new SpeechRecognition();
-    recognition.lang = speechLang;
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onresult = (event) => {
-      let finalTxt = '';
-      let interimTxt = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        if (res.isFinal) {
-          finalTxt += res[0].transcript;
-        } else {
-          interimTxt += res[0].transcript;
-        }
-      }
-      if (finalTxt) {
-        const nextVal = (inputRef.current + ' ' + finalTxt).trim();
-        setInput(nextVal);
-        setInterimTranscript('');
-      } else {
-        setInterimTranscript(interimTxt);
-      }
-    };
-
-    recognition.onerror = (event) => {
-      if (event.error === 'not-allowed') {
-        setSpeechError('Microphone permission denied.');
-        isListeningRef.current = false;
-        setIsListening(false);
-      }
-    };
-
-    recognition.onend = () => {
-      if (isListeningRef.current) {
-        try {
-          recognition.start();
-        } catch {
-          isListeningRef.current = false;
-          setIsListening(false);
-        }
-      } else {
-        setIsListening(false);
-      }
-    };
-
-    recognitionRef.current = recognition;
-    try {
-      recognition.start();
-    } catch {
-      isListeningRef.current = false;
-      setIsListening(false);
-    }
-  };
-
-  const stopVoice = () => {
-    isListeningRef.current = false;
-    setIsListening(false);
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-    }
-    if (interimRef.current) {
-      setInput((prev) => (prev + ' ' + interimRef.current).trim());
-      setInterimTranscript('');
-    }
-  };
+  const {
+    isListening,
+    isRequestingPermission,
+    isTranscribing,
+    audioLevel,
+    interimTranscript,
+    voiceError,
+    startCapture,
+    stopCapture,
+  } = useMobileVoiceCapture({
+    speechLang,
+    onTranscript: (transcript) => {
+      if (!transcript) return;
+      setInput('');
+      onCommandSubmit(transcript);
+    },
+  });
 
   const handleSubmit = (e) => {
     e.preventDefault();
     const combined = (input + ' ' + interimTranscript).trim();
-    if (!combined || isProcessing) return;
-    if (isListening) stopVoice();
+    if (!combined || isProcessing || isTranscribing) return;
+    if (isListening) stopCapture();
     onCommandSubmit(combined);
     setInput('');
-    setInterimTranscript('');
   };
 
   const handleFileChange = (e) => {
@@ -158,6 +59,8 @@ export default function CommandBar({
     { label: t('commandBar.preset4Label'), text: t('commandBar.preset4Text') },
   ];
 
+  const barMultipliers = [0.45, 0.85, 1.0, 0.7, 0.5];
+
   return (
     <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 sm:p-5 shadow-glass space-y-3">
       {/* Top Label & Voice Language Pill */}
@@ -173,33 +76,55 @@ export default function CommandBar({
         </div>
 
         <div className="flex items-center gap-2">
-          {speechSupported && (
-            <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setSpeechLang('bn-BD')}
-                className={`px-2 py-0.5 rounded-md transition ${
-                  speechLang === 'bn-BD' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500'
-                }`}
-              >
-                বাংলা
-              </button>
-              <button
-                type="button"
-                onClick={() => setSpeechLang('en-US')}
-                className={`px-2 py-0.5 rounded-md transition ${
-                  speechLang === 'en-US' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500'
-                }`}
-              >
-                EN
-              </button>
-            </div>
+          <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setSpeechLang('bn-BD')}
+              className={`px-2 py-0.5 rounded-md transition ${
+                speechLang === 'bn-BD' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              বাংলা
+            </button>
+            <button
+              type="button"
+              onClick={() => setSpeechLang('en-US')}
+              className={`px-2 py-0.5 rounded-md transition ${
+                speechLang === 'en-US' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              EN
+            </button>
+          </div>
+
+          {isRequestingPermission && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>{t('voice.requestingPermission')}</span>
+            </span>
           )}
 
           {isListening && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-rose-500" />
-              {t('commandBar.listening')}
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
+              <div className="flex items-end gap-0.5 h-3">
+                {barMultipliers.map((mult, idx) => (
+                  <span
+                    key={idx}
+                    className="w-1 bg-rose-500 rounded-full transition-all duration-75"
+                    style={{
+                      height: `${Math.max(25, Math.min(100, Math.round((0.25 + audioLevel * mult) * 100)))}%`,
+                    }}
+                  />
+                ))}
+              </div>
+              <span>{t('voice.listening')}</span>
+            </div>
+          )}
+
+          {isTranscribing && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>{t('voice.transcribing')}</span>
             </span>
           )}
         </div>
@@ -222,20 +147,28 @@ export default function CommandBar({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {speechSupported && (
-            <button
-              type="button"
-              onClick={isListening ? stopVoice : startVoice}
-              title={isListening ? t('commandBar.micStop') : t('commandBar.micStart')}
-              className={`p-3 rounded-xl border transition flex items-center justify-center ${
-                isListening
-                  ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-500 shadow-sm'
-                  : 'bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border-[#E2EBE7]'
-              }`}
-            >
-              {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={isRequestingPermission || isTranscribing}
+            onClick={isListening ? stopCapture : startCapture}
+            title={isListening ? t('voice.tapToStop') : t('commandBar.micStart')}
+            className={`px-3 py-3 rounded-xl border transition flex items-center justify-center gap-1.5 text-xs font-bold ${
+              isListening
+                ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-500 shadow-sm'
+                : 'bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border-[#E2EBE7]'
+            }`}
+          >
+            {isRequestingPermission || isTranscribing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : isListening ? (
+              <>
+                <MicOff className="w-4 h-4" />
+                <span className="sm:hidden md:inline">{t('voice.tapToStop')}</span>
+              </>
+            ) : (
+              <Mic className="w-4 h-4" />
+            )}
+          </button>
 
           <button
             type="button"
@@ -256,7 +189,7 @@ export default function CommandBar({
 
           <button
             type="submit"
-            disabled={isProcessing || (!input.trim() && !interimTranscript.trim())}
+            disabled={isProcessing || isTranscribing || (!input.trim() && !interimTranscript.trim())}
             className="px-4 py-3 rounded-xl bg-[#10B981] hover:bg-[#16B381] disabled:opacity-50 text-white font-bold text-xs sm:text-sm shadow-xs transition flex items-center gap-2"
           >
             {isProcessing ? (
@@ -274,7 +207,11 @@ export default function CommandBar({
         </div>
       </form>
 
-      {speechError && <p className="text-xs text-rose-600">{speechError}</p>}
+      {voiceError && (
+        <div className="text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
+          {voiceError}
+        </div>
+      )}
 
       {/* Quick Action Presets */}
       <div className="flex flex-wrap items-center gap-2 pt-0.5">

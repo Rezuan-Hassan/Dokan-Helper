@@ -100,7 +100,7 @@ function extractJson(text) {
 // -------------------------------------------------------------
 
 const RequestEnvelopeSchema = z.object({
-  action: z.enum(['parse_command', 'scan_receipt', 'scan_bulk_document', 'generate_insights', 'shop_qa', 'assistant_chat']),
+  action: z.enum(['parse_command', 'scan_receipt', 'scan_bulk_document', 'transcribe_audio', 'generate_insights', 'shop_qa', 'assistant_chat']),
   payload: z.any().optional().default({})
 });
 
@@ -1185,6 +1185,69 @@ Return strictly a valid JSON object:
         success: false,
         fallback: true,
         error: err.message || 'Failed to scan document photo',
+      });
+    }
+  }
+
+  // ==========================================================================
+  // ACTION 7: transcribe_audio (Mobile-Proof Voice Transcription -> gemini-3.5-flash-lite)
+  // ==========================================================================
+  if (action === 'transcribe_audio') {
+    const { audio, mimeType = 'audio/webm', lang = 'bn' } = payload || {};
+    if (!audio) {
+      return sendJson(res, 400, { error: 'Missing base64 audio data in payload' });
+    }
+    if (!hasGemini) {
+      return sendJson(res, 200, {
+        success: false,
+        fallback: true,
+        error: 'GEMINI_API_KEY is required for audio transcription.',
+      });
+    }
+
+    const cleanBase64 = String(audio).replace(/^data:audio\/[a-zA-Z0-9.+_-]+;base64,/, '');
+    const transcribePrompt = `Transcribe this short voice recording from a Bangladeshi grocery shopkeeper.
+The speaker may speak in Bangla, Banglish (Romanized Bengali), or English, often mentioning product names, quantities, Taka amounts, customer names, or phone numbers.
+Preferred language hint: "${lang}".
+RULES:
+- Output ONLY the exact spoken words as a clean single-line transcript.
+- If the audio is silent, static, or completely unintelligible, return an empty string "".
+- NEVER invent or hallucinate words that were not spoken.
+Return strictly a valid JSON object:
+{
+  "transcript": "string"
+}`;
+
+    try {
+      const contents = [
+        {
+          inlineData: {
+            mimeType: mimeType || 'audio/webm',
+            data: cleanBase64,
+          },
+        },
+        transcribePrompt,
+      ];
+      const { text: rawText, provider } = await callGoogleCascade(
+        ai,
+        contents,
+        0.05,
+        ['gemini-3.5-flash-lite', 'gemma-4-31b-it']
+      );
+      const parsed = extractJson(rawText);
+      const transcript = String(parsed?.transcript || '').trim();
+      return sendJson(res, 200, {
+        success: true,
+        fallback: false,
+        provider,
+        data: { transcript },
+      });
+    } catch (err) {
+      console.warn('transcribe_audio failed:', err.message);
+      return sendJson(res, 200, {
+        success: false,
+        fallback: true,
+        error: err.message || 'Audio transcription failed',
       });
     }
   }

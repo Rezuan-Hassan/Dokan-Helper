@@ -24,6 +24,10 @@ const WEIGHT_UNITS = {
   bosta: 50,
   sack: 50,
   'বস্তা': 50,
+  mon: 40,
+  maund: 40,
+  'মণ': 40,
+  'মন': 40,
 };
 
 const VOLUME_UNITS = {

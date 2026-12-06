@@ -469,6 +469,7 @@ export default function App() {
         transaction={cashMemoTx}
         shopInfo={state.shopInfo}
         customers={state.customersBaki}
+        inventory={state.inventory}
         onClose={() => setCashMemoTx(null)}
         onCopied={(msg) => showToast(msg, 'success')}
       />

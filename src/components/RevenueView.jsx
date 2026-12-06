@@ -22,6 +22,7 @@ import {
 } from 'recharts';
 import { formatTaka, exportToCsvWithBom } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 
 function CustomTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
@@ -83,28 +84,34 @@ export default function RevenueView({ state }) {
     let grossRevenue = 0;
     let collectedMoney = 0;
     let totalCosts = 0;
+    let grossProfit = 0;
+    let operatingExpenses = 0;
 
     for (const tx of filteredTransactions) {
-      const amt = Number(tx.amount) || 0;
+      const amt = round2(tx.amount || 0);
       if (tx.type === 'sale' || tx.type === 'baki') {
+        const hydrated = hydrateTransactionForDisplay(tx, state?.inventory || []);
         if (!isBakiSettlement(tx)) {
-          grossRevenue += amt;
+          grossRevenue = round2(grossRevenue + hydrated.totalBill);
+          grossProfit = round2(grossProfit + hydrated.profit);
         }
-        const hasSplitPaid = tx.paidAmount !== null && tx.paidAmount !== undefined && Number(tx.paidAmount) > 0;
-        const collected = hasSplitPaid
-          ? Number(tx.paidAmount)
-          : (tx.type === 'sale' && tx.paymentMethod !== 'Baki / Credit' && tx.paymentMethod !== 'Baki' ? amt : 0);
-        collectedMoney += collected;
+        collectedMoney = round2(collectedMoney + hydrated.paidAmt);
       } else if (tx.type === 'expense') {
-        totalCosts += amt;
+        totalCosts = round2(totalCosts + amt);
+        if (tx.category !== 'Inventory Restock') {
+          operatingExpenses = round2(operatingExpenses + amt);
+        }
       }
     }
 
-    const netProfit = grossRevenue - totalCosts;
+    const netProfit =
+      grossProfit > 0
+        ? round2(grossProfit - operatingExpenses)
+        : round2(grossRevenue - totalCosts);
     const profitMargin = grossRevenue > 0 ? Math.round((netProfit / grossRevenue) * 100) : 0;
 
     return { grossRevenue, collectedMoney, totalCosts, netProfit, profitMargin };
-  }, [filteredTransactions]);
+  }, [filteredTransactions, state?.inventory]);
 
   // Revenue vs. Costs Chart Data grouped by date
   const trendData = useMemo(() => {

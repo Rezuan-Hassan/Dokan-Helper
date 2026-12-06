@@ -32,6 +32,7 @@ import { formatTaka } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { ProductBadgeIcon, getTransactionIconMeta } from '../utils/productIconMapper';
+import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 
 function CustomTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
@@ -66,13 +67,28 @@ export default function DashboardView({
   const [cart, setCart] = useState([]);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
+  const todayKey = new Date().toISOString().split('T')[0];
+  const todayTxs = (state.transactions || []).filter((tx) => tx.dateKey === todayKey);
   const todayTrend = state.weeklyTrends?.[state.weeklyTrends.length - 1] || {
     sales: 0,
     expenses: 0,
   };
-  const todaySales = todayTrend.sales || 0;
-  const todayExpenses = todayTrend.expenses || 0;
-  const todayNetProfit = todaySales - todayExpenses;
+  const todaySales = round2(todayTrend.sales || 0);
+  const todayExpenses = round2(todayTrend.expenses || 0);
+  const todayItemProfit = round2(
+    todayTxs
+      .filter((tx) => tx.type === 'sale' || tx.type === 'baki')
+      .reduce((sum, tx) => sum + hydrateTransactionForDisplay(tx, state.inventory || []).profit, 0)
+  );
+  const todayOperatingExpenses = round2(
+    todayTxs
+      .filter((tx) => tx.type === 'expense' && tx.category !== 'Inventory Restock')
+      .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0)
+  );
+  const todayNetProfit =
+    todayItemProfit > 0
+      ? round2(todayItemProfit - todayOperatingExpenses)
+      : round2(todaySales - todayExpenses);
   const marginPct = todaySales > 0 ? Math.round((todayNetProfit / todaySales) * 100) : 0;
   const totalBaki = (state.customersBaki || []).reduce(
     (sum, c) => sum + (c.totalDue || 0),

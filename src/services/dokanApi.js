@@ -12,6 +12,11 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { hybridRetrieve } from '../utils/hybridRetrieval';
 import { convertToBaseUnit } from '../utils/unitConverter';
 import { normalizeBdPhone } from '../utils/bakiRisk';
+import {
+  formatCurrency,
+  findInventoryMatch,
+  calculateTransactionTotals,
+} from '../utils/calculations';
 
 // -------------------------------------------------------------
 // STRICT SUPABASE SCHEMA WHITELIST & PAYLOAD SANITIZER
@@ -86,11 +91,10 @@ export function normalizeBengaliNumerals(str = '') {
 }
 
 /**
- * Formats a number into Bangladeshi Taka currency format (e.g., ৳ 1,450)
+ * Formats a number into Bangladeshi Taka currency format (e.g., ৳1,450 or ৳62.50)
  */
 export function formatTaka(amount = 0) {
-  const num = Math.round(Number(amount) || 0);
-  return `৳ ${num.toLocaleString('en-IN')}`;
+  return formatCurrency(amount);
 }
 
 /**
@@ -290,124 +294,7 @@ function mapTransactionRow(row) {
  * converts local Bangladeshi units via unitConverter, and computes real net profit.
  */
 export function enrichCartWithInventoryPricing(rawAction, currentState) {
-  const inventory = currentState?.inventory || [];
-  const actionType = String(rawAction?.type || 'sale').trim().toLowerCase();
-  const isRestock = actionType === 'restock';
-  const isSaleOrBaki = actionType === 'sale' || actionType === 'baki_add' || actionType === 'baki';
-
-  let rawItems = Array.isArray(rawAction?.items) ? [...rawAction.items] : [];
-  if (rawItems.length === 0 && (rawAction?.item_name || rawAction?.itemName || rawAction?.matchedItem)) {
-    rawItems = [{
-      matchedItemId: rawAction.matchedItemId || rawAction.matchedInventoryId || null,
-      item_name: rawAction.item_name || rawAction.itemName || rawAction.matchedItem || 'Item',
-      quantity: Number(rawAction.quantity) || 1,
-      unit: rawAction.unit || 'pcs',
-      unit_price: 0,
-      line_total: Number(rawAction.total_amount || rawAction.amount || 0),
-    }];
-  }
-
-  let totalProfit = 0;
-
-  const enrichedItems = rawItems.map((it) => {
-    const qty = Number(it.quantity) || 1;
-    const itemName = String(it.item_name || '').trim();
-    let inv = null;
-
-    if (it.matchedItemId) {
-      inv = inventory.find(i => i.id === it.matchedItemId) || null;
-    }
-    if (!inv && itemName) {
-      const lower = itemName.toLowerCase();
-      inv = inventory.find(i => i.name.trim().toLowerCase() === lower)
-        || inventory.find(i => i.name.toLowerCase().includes(lower) || lower.includes(i.name.toLowerCase()))
-        || null;
-    }
-
-    const unit = it.unit || inv?.unit || 'pcs';
-    const targetUnit = inv?.unit || unit;
-    const baseQty = convertToBaseUnit(qty, unit, targetUnit);
-
-    let lineTotal = Number(it.line_total ?? it.lineTotal) || 0;
-    let unitPrice = Number(it.unit_price ?? it.unitPrice) || 0;
-    const parsedBuyPrice = Number(it.buy_price ?? it.buyPrice ?? (isRestock ? unitPrice : 0)) || 0;
-    const parsedSellPrice = Number(it.sell_price ?? it.sellPrice ?? (isSaleOrBaki ? unitPrice : 0)) || 0;
-    const buyPrice = parsedBuyPrice > 0 ? parsedBuyPrice : Number(inv?.costPrice || 0);
-    const sellPrice = parsedSellPrice > 0 ? parsedSellPrice : Number(inv?.sellingPrice || 0);
-
-    if (isRestock && buyPrice > 0) {
-      if (unitPrice === 0) unitPrice = buyPrice;
-      if (lineTotal === 0) lineTotal = Math.round(baseQty * buyPrice);
-    } else if (lineTotal === 0 && unitPrice > 0) {
-      lineTotal = Math.round(qty * unitPrice);
-    } else if (lineTotal > 0 && unitPrice === 0 && qty > 0) {
-      unitPrice = Math.round((lineTotal / qty) * 100) / 100;
-    } else if (lineTotal === 0 && unitPrice === 0 && inv) {
-      const invPrice = isRestock ? Number(inv.costPrice || 0) : Number(inv.sellingPrice || 0);
-      if (invPrice > 0) {
-        lineTotal = Math.round(baseQty * invPrice);
-        unitPrice = qty > 0 ? Math.round((lineTotal / qty) * 100) / 100 : invPrice;
-      }
-    }
-
-    let itemProfit = 0;
-    if (isSaleOrBaki && inv && Number(inv.costPrice || 0) > 0 && lineTotal > 0) {
-      const costTotal = Number(inv.costPrice) * baseQty;
-      itemProfit = Math.round((lineTotal - costTotal) * 100) / 100;
-      totalProfit += itemProfit;
-    }
-
-    return {
-      matchedItemId: inv?.id || it.matchedItemId || null,
-      item_name: inv?.name || itemName || 'Item',
-      quantity: qty,
-      unit,
-      buy_price: buyPrice,
-      sell_price: sellPrice,
-      unit_price: unitPrice,
-      line_total: lineTotal,
-      profit: itemProfit,
-    };
-  });
-
-  const itemsSum = enrichedItems.reduce((sum, it) => sum + (Number(it.line_total) || 0), 0);
-  const explicitTotal = Number(rawAction?.total_amount || rawAction?.amount || 0);
-  const totalAmount = itemsSum > 0 ? itemsSum : explicitTotal;
-
-  let paidAmount = Number(rawAction?.paid_amount) || 0;
-  let dueAmount = Number(rawAction?.due_amount) || 0;
-  let paymentMethod = rawAction?.payment_method || 'Cash';
-
-  if (isRestock || actionType === 'expense') {
-    dueAmount = 0;
-    paidAmount = totalAmount;
-    if (paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' || paymentMethod === 'Split') {
-      paymentMethod = 'Cash';
-    }
-  } else {
-    if (paidAmount > 0 && dueAmount === 0 && totalAmount > paidAmount) {
-      dueAmount = Math.max(0, totalAmount - paidAmount);
-    } else if ((actionType === 'baki_add' || actionType === 'baki') && paidAmount === 0 && totalAmount > 0) {
-      dueAmount = totalAmount;
-    } else if (actionType === 'sale' && paidAmount === 0 && dueAmount === 0 && totalAmount > 0) {
-      paidAmount = totalAmount;
-    }
-
-    if (paidAmount > 0 && dueAmount > 0) {
-      paymentMethod = 'Split';
-    } else if (dueAmount > 0 && paidAmount === 0) {
-      paymentMethod = 'Baki';
-    }
-  }
-
-  return {
-    items: enrichedItems,
-    total_amount: totalAmount,
-    paid_amount: paidAmount,
-    due_amount: dueAmount,
-    payment_method: paymentMethod,
-    profit: Math.round(totalProfit * 100) / 100,
-  };
+  return calculateTransactionTotals(rawAction, currentState?.inventory || []);
 }
 
 /**
@@ -909,18 +796,17 @@ export async function confirmTransaction(txData, currentState, userId) {
     return dbMatch ? mapCustomerRow(dbMatch) : null;
   };
 
-  // Case-insensitive inventory resolver for a specific line item
+  // Case-insensitive & synonym-aware inventory resolver for a specific line item
   const resolveLineInventory = async (lineItem) => {
-    if (lineItem?.matchedItemId) {
-      const byId = (currentState.inventory || []).find(i => i.id === lineItem.matchedItemId);
-      if (byId) return byId;
-    }
-    const name = (lineItem?.item_name || '').trim();
-    if (!name) return null;
-    const localMatch = (currentState.inventory || []).find(
-      i => i.name.trim().toLowerCase() === name.toLowerCase()
+    const localMatch = findInventoryMatch(
+      lineItem?.item_name || '',
+      lineItem?.matchedItemId || null,
+      currentState.inventory || []
     );
     if (localMatch) return localMatch;
+
+    const name = (lineItem?.item_name || '').trim();
+    if (!name) return null;
 
     const { data: dbMatch } = await supabase
       .from('inventory')

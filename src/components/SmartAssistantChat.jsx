@@ -17,12 +17,15 @@ import {
   Bot,
   User as UserIcon,
   Globe,
-  AlertTriangle
+  AlertTriangle,
+  Loader2
 } from 'lucide-react';
 import { sendAssistantChat, formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
+import { calculateTransactionTotals } from '../utils/calculations';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useShopProfile } from '../context/ShopProfileContext';
+import { useMobileVoiceCapture } from '../hooks/useMobileVoiceCapture';
 import CartItemsEditor from './CartItemsEditor';
 
 const MODELS = [
@@ -197,31 +200,21 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
           line_total: action?.amount ?? 0,
         }];
 
-    const initialItems = rawItems.map((it) => {
-      const q = Number(it.quantity) || 1;
-      const up = Number(it.unit_price ?? it.unitPrice) || 0;
-      const bp = Number(it.buy_price ?? it.buyPrice ?? (initialType === 'restock' ? up : 0)) || 0;
-      const sp = Number(it.sell_price ?? it.sellPrice ?? (initialType === 'sale' ? up : 0)) || 0;
-      const lt = initialType === 'restock' && bp > 0
-        ? Math.round(q * bp)
-        : (Number(it.line_total ?? it.lineTotal) || 0);
-      return {
-        ...it,
-        quantity: q,
-        unit: it.unit || 'pcs',
-        buy_price: bp,
-        sell_price: sp,
-        unit_price: up || (initialType === 'restock' ? bp : sp),
-        line_total: lt,
-      };
-    });
-
-    const itemsSum = initialItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0);
-    const totalAmt = itemsSum > 0 ? itemsSum : Number(action?.total_amount ?? action?.amount ?? 0);
-    const paidAmt = initialType === 'restock' || initialType === 'expense'
-      ? totalAmt
-      : Number(action?.paid_amount ?? (initialType === 'baki_add' ? 0 : totalAmt));
-    const dueAmt = initialType === 'restock' || initialType === 'expense' ? 0 : Math.max(0, totalAmt - paidAmt);
+    const calculated = calculateTransactionTotals(
+      {
+        type: initialType,
+        items: rawItems,
+        total_amount: action?.total_amount ?? action?.amount ?? 0,
+        paid_amount: action?.paid_amount ?? (initialType === 'baki_add' ? 0 : undefined),
+        due_amount: action?.due_amount ?? 0,
+        payment_method: action?.payment_method || (initialType === 'baki_add' ? 'Baki' : 'Cash'),
+      },
+      inventoryList
+    );
+    const initialItems = calculated.items;
+    const totalAmt = calculated.total_amount;
+    const paidAmt = calculated.paid_amount;
+    const dueAmt = calculated.due_amount;
 
     const initialCustName = action?.customer_name || '';
     const matchedCust = bakiList.find(
@@ -256,6 +249,10 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
   const dueAmount = isRestockOrExpense ? 0 : Math.max(0, (Number(draft.total_amount) || 0) - (Number(draft.paid_amount) || 0));
   const missingRequiredCustomer = !isRestockOrExpense && dueAmount > 0 && (!draft.customer_name || !draft.customer_name.trim() || draft.customer_name.trim().toLowerCase() === 'walk-in customer');
   const missingRequiredBakiInfo = !isRestockOrExpense && dueAmount > 0 && (missingRequiredCustomer || !isValidBdPhone(draft.customer_phone));
+  const hasMissingSalePrice =
+    (draft.type === 'sale' || draft.type === 'baki_add') &&
+    (Number(draft.total_amount) <= 0 ||
+      (Array.isArray(draft.items) && draft.items.some((it) => Number(it.line_total) <= 0)));
 
   const matchedCustomerObj = !isRestockOrExpense
     ? bakiList.find(
@@ -427,7 +424,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
           </button>
           <button
             type="button"
-            disabled={isSaving || missingRequiredBakiInfo}
+            disabled={isSaving || missingRequiredBakiInfo || hasMissingSalePrice}
             onClick={() => onConfirm({ ...draft, due_amount: dueAmount })}
             className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#16B381] disabled:bg-emerald-300 text-white text-xs font-bold shadow-xs transition"
           >
@@ -475,11 +472,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const [isSending, setIsSending] = useState(false);
   const [savingMsgId, setSavingMsgId] = useState(null);
   const [voiceLang, setVoiceLang] = useState('bn-BD');
-  const [isListening, setIsListening] = useState(false);
 
-  const isListeningRef = useRef(false);
-  const recognitionRef = useRef(null);
-  const accumulatedTranscriptRef = useRef('');
   const messagesEndRef = useRef(null);
   const dropdownRef = useRef(null);
 
@@ -711,86 +704,29 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   };
 
   // Continuous Manual Start/Stop Voice Recognition (bn-BD / en-US)
-  const startVoiceRecording = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      alert('Voice recognition requires a modern Chromium browser (Chrome / Edge).');
-      return;
-    }
-
-    const recognition = new SpeechRecognition();
-    recognition.lang = voiceLang;
-    recognition.continuous = true;
-    recognition.interimResults = true;
-
-    accumulatedTranscriptRef.current = input ? `${input.trim()} ` : '';
-    isListeningRef.current = true;
-    setIsListening(true);
-
-    recognition.onresult = (event) => {
-      let finalChunk = '';
-      let interimChunk = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
-          finalChunk += `${transcript} `;
-        } else {
-          interimChunk += transcript;
-        }
+  const {
+    isListening,
+    isRequestingPermission,
+    isTranscribing,
+    audioLevel,
+    interimTranscript,
+    voiceError,
+    startCapture,
+    stopCapture,
+  } = useMobileVoiceCapture({
+    speechLang: voiceLang,
+    onTranscript: (transcript) => {
+      if (transcript) {
+        handleSendMessage(transcript);
       }
-      if (finalChunk) {
-        accumulatedTranscriptRef.current += finalChunk;
-      }
-      setInput((accumulatedTranscriptRef.current + interimChunk).trimStart());
-    };
-
-    recognition.onerror = (event) => {
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        isListeningRef.current = false;
-        setIsListening(false);
-      }
-    };
-
-    recognition.onend = () => {
-      if (isListeningRef.current) {
-        try {
-          recognition.start();
-        } catch {
-          isListeningRef.current = false;
-          setIsListening(false);
-        }
-      }
-    };
-
-    recognitionRef.current = recognition;
-    try {
-      recognition.start();
-    } catch {
-      isListeningRef.current = false;
-      setIsListening(false);
-    }
-  };
-
-  const stopVoiceRecordingAndSend = () => {
-    isListeningRef.current = false;
-    setIsListening(false);
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {}
-    }
-    const finalText = (accumulatedTranscriptRef.current || input).trim();
-    if (finalText) {
-      setInput('');
-      handleSendMessage(finalText);
-    }
-  };
+    },
+  });
 
   const handleToggleVoice = () => {
     if (isListening) {
-      stopVoiceRecordingAndSend();
+      stopCapture();
     } else {
-      startVoiceRecording();
+      startCapture();
     }
   };
 
@@ -1052,10 +988,40 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
 
         {/* Bottom Composer */}
         <div className="p-3 sm:p-4 border-t border-slate-200/80 bg-white/90">
-          <div className="max-w-3xl mx-auto rounded-2xl border border-slate-200 bg-white shadow-xs focus-within:border-brand-500 transition p-2.5 space-y-2">
+          {voiceError && (
+            <div className="max-w-3xl mx-auto mb-2 text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl">
+              {voiceError}
+            </div>
+          )}
+          {(isRequestingPermission || isListening || isTranscribing) && (
+            <div className="max-w-3xl mx-auto mb-2 flex items-center gap-2 text-xs font-semibold text-emerald-700 px-1">
+              {isRequestingPermission && (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" />
+                  <span className="text-amber-700">{t('voice.requestingPermission')}</span>
+                </>
+              )}
+              {isListening && (
+                <>
+                  <span
+                    className="w-2.5 h-2.5 rounded-full bg-rose-500 transition-transform"
+                    style={{ transform: `scale(${1 + audioLevel * 0.7})` }}
+                  />
+                  <span className="text-rose-600">{t('voice.listening')}</span>
+                </>
+              )}
+              {isTranscribing && (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                  <span>{t('voice.transcribing')}</span>
+                </>
+              )}
+            </div>
+          )}
+          <div className="max-w-3xl mx-auto rounded-2xl border border-slate-200 bg-white shadow-xs focus-within:border-[#10B981] transition p-2.5 space-y-2">
             <textarea
               rows={2}
-              value={input}
+              value={isListening && interimTranscript ? `${input} ${interimTranscript}`.trim() : input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
@@ -1090,16 +1056,19 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={isRequestingPermission || isTranscribing}
                   onClick={handleToggleVoice}
-                  aria-label={isListening ? 'Stop & Send' : 'Start Voice Input'}
-                  title={isListening ? 'Stop & Send' : 'Speak in Bangla or English'}
+                  aria-label={isListening ? t('voice.tapToStop') : t('commandBar.micStart')}
+                  title={isListening ? t('voice.tapToStop') : t('commandBar.micStart')}
                   className={`p-2 rounded-xl transition flex items-center justify-center ${
                     isListening
-                      ? 'bg-coral-500 hover:bg-coral-600 text-white animate-pulse shadow-sm shadow-coral-500/30'
+                      ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-sm'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
                   }`}
                 >
-                  {isListening ? (
+                  {isRequestingPermission || isTranscribing ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : isListening ? (
                     <Square className="w-4 h-4" fill="currentColor" />
                   ) : (
                     <Mic className="w-4 h-4" />

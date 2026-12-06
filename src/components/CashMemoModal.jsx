@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer, MessageCircle, Copy } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { formatBdPhoneForWhatsApp } from '../utils/bakiRisk';
+import { hydrateTransactionForDisplay } from '../utils/calculations';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import BrandLogo from './BrandLogo';
@@ -11,6 +12,7 @@ export default function CashMemoModal({
   transaction,
   shopInfo,
   customers = [],
+  inventory = [],
   onClose,
   onCopied,
 }) {
@@ -41,12 +43,13 @@ export default function CashMemoModal({
         c.customerName.toLowerCase() === customerName.toLowerCase())
   );
 
+  const hydrated = hydrateTransactionForDisplay(transaction, inventory);
   const lineItems =
-    Array.isArray(transaction.items) && transaction.items.length > 0
-      ? transaction.items.map((it) => ({
+    hydrated.items.length > 0
+      ? hydrated.items.map((it) => ({
           name: it.item_name || it.name || 'Item',
           qty: `${it.quantity ?? 1} ${it.unit || ''}`.trim(),
-          total: Number(it.line_total ?? it.total ?? 0) || 0,
+          total: Number(it.line_total ?? 0) || 0,
         }))
       : [
           {
@@ -57,22 +60,13 @@ export default function CashMemoModal({
             qty: transaction.quantity
               ? `${transaction.quantity} ${transaction.unit || ''}`.trim()
               : '1',
-            total: Number(transaction.amount) || 0,
+            total: hydrated.totalBill,
           },
         ];
 
-  const totalBill = Number(transaction.amount) || 0;
-  const isBakiType = transaction.type === 'baki' || transaction.type === 'baki_add';
-  const paidAmt =
-    transaction.paidAmount !== null && transaction.paidAmount !== undefined
-      ? Number(transaction.paidAmount)
-      : isBakiType
-      ? 0
-      : totalBill;
-  const dueAmt =
-    transaction.dueAmount !== null && transaction.dueAmount !== undefined
-      ? Number(transaction.dueAmount)
-      : Math.max(0, totalBill - paidAmt);
+  const totalBill = hydrated.totalBill;
+  const paidAmt = hydrated.paidAmt;
+  const dueAmt = hydrated.dueAmt;
 
   let stampText = t('memo.stampPaid');
   let stampClasses = 'border-emerald-600 text-emerald-700 bg-emerald-50';
