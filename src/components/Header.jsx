@@ -1,27 +1,32 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, Bell, Cloud, CloudOff, LogOut, Globe, Store } from 'lucide-react';
+import { Menu, Bell, Cloud, CloudOff, LogOut, Globe, Store, Settings, ChevronDown } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useShopProfile } from '../context/ShopProfileContext';
 
 export default function Header({
   setIsMobileOpen,
   onSignOut,
   shopInfo,
+  userEmail,
   syncStatus = 'synced',
   inventory = [],
   customers = [],
   onNavigateTab,
 }) {
   const { lang, setLang, t } = useLanguage();
+  const { profile } = useShopProfile();
   const [now, setNow] = useState(() => new Date());
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(id);
   }, []);
 
-  const shopName = shopInfo?.name || t('appName');
-  const ownerName = shopInfo?.proprietor || t('header.storeManager');
+  const emailPrefix = userEmail ? String(userEmail).split('@')[0] : '';
+  const shopName = profile?.shop_name || shopInfo?.name || t('header.storeManager');
+  const ownerName = profile?.owner_name || shopInfo?.proprietor || emailPrefix || t('header.storeManager');
   const isSynced = syncStatus === 'synced';
 
   const lowStockCount = inventory.filter((i) => i.stock <= i.lowStockThreshold).length;
@@ -166,19 +171,63 @@ export default function Header({
           )}
         </div>
 
-        {/* Shop / User Profile Badge */}
-        <div className="flex items-center gap-2 pl-2 border-l border-white/15">
-          <div className="w-8 h-8 rounded-full bg-[#10B981]/25 border border-emerald-400/50 text-emerald-200 flex items-center justify-center shrink-0">
-            <Store className="w-4 h-4" />
-          </div>
-          <div className="hidden sm:block text-left leading-tight">
-            <div className="text-xs font-bold text-white max-w-[130px] truncate">
-              {shopName}
+        {/* Shop / User Profile Badge (Clickable -> Shop Profile + Sign Out) */}
+        <div className="relative pl-2 border-l border-white/15">
+          <button
+            type="button"
+            onClick={() => setProfileMenuOpen((o) => !o)}
+            className="flex items-center gap-2 rounded-xl px-1.5 py-1 hover:bg-white/10 transition"
+          >
+            {profile?.logo_url ? (
+              <img
+                src={profile.logo_url}
+                alt={shopName}
+                className="w-8 h-8 rounded-full object-cover border border-emerald-400/60 shrink-0"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-[#10B981]/25 border border-emerald-400/50 text-emerald-200 flex items-center justify-center shrink-0">
+                <Store className="w-4 h-4" />
+              </div>
+            )}
+            <div className="hidden sm:block text-left leading-tight">
+              <div className="text-xs font-bold text-white max-w-[130px] truncate">
+                {ownerName}
+              </div>
+              <div className="text-[10px] text-emerald-200/80 max-w-[130px] truncate">
+                {shopName}
+              </div>
             </div>
-            <div className="text-[10px] text-emerald-200/80 max-w-[130px] truncate">
-              {ownerName}
+            <ChevronDown className="w-3.5 h-3.5 text-emerald-200/70 hidden sm:block" />
+          </button>
+
+          {profileMenuOpen && (
+            <div className="absolute right-0 mt-2 w-52 bg-white text-slate-800 rounded-2xl shadow-xl border border-slate-200 p-1.5 z-50 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  onNavigateTab?.('profile');
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-emerald-50 hover:text-[#059669] font-semibold transition"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>{t('nav.shopProfile')}</span>
+              </button>
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    onSignOut();
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-600 font-semibold transition"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{t('sidebar.signOut')}</span>
+                </button>
+              )}
             </div>
-          </div>
+          )}
         </div>
 
         {onSignOut && (

@@ -1552,6 +1552,7 @@ export async function sendAssistantChat({
   message,
   history = [],
   state,
+  shopProfile = null,
   modelId = 'gemini-3.5-flash-lite',
   provider = 'google',
 }) {
@@ -1562,12 +1563,17 @@ export async function sendAssistantChat({
   const currentState = state || activeInMemoryState || createEmptyDokanState();
   const retrieved = hybridRetrieve(message, currentState);
 
+  const resolvedShopName = shopProfile?.shop_name || currentState.shopInfo?.name || 'My Dokan';
+  const resolvedOwnerName = shopProfile?.owner_name || currentState.shopInfo?.proprietor || '';
+  const resolvedShopType = shopProfile?.shop_type || 'Grocery';
+
   const shopContext = {
     shop: {
-      name: currentState.shopInfo?.name || 'My Dokan',
-      shop_name: currentState.shopInfo?.name || 'My Dokan',
-      owner: currentState.shopInfo?.proprietor || '',
-      owner_name: currentState.shopInfo?.proprietor || '',
+      name: resolvedShopName,
+      shop_name: resolvedShopName,
+      shop_type: resolvedShopType,
+      owner: resolvedOwnerName,
+      owner_name: resolvedOwnerName,
     },
     metricsSummary: retrieved.metricsSummary,
     inventory: (currentState.inventory || []).slice(0, 40).map(i => ({

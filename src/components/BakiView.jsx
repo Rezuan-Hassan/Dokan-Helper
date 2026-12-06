@@ -21,10 +21,12 @@ import {
 import { formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, buildBakiWhatsAppUrl, isValidBdPhone } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useShopProfile } from '../context/ShopProfileContext';
 import { CustomerAvatar } from '../utils/productIconMapper';
 
 export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
   const { t } = useLanguage();
+  const { profile } = useShopProfile();
   const [editingPhoneId, setEditingPhoneId] = useState(null);
   const [phoneDraft, setPhoneDraft] = useState('');
   const [savingPhone, setSavingPhone] = useState(false);
@@ -187,7 +189,9 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
             filteredCustomers.map(cust => {
             const isCleared = cust.totalDue === 0 || cust.status === 'paid';
             const risk = calculateCustomerRisk(cust, state.transactions || []);
-            const shopName = state.shopInfo?.name || 'My Dokan';
+            const shopContextForWa = profile?.shop_name
+              ? profile
+              : { shop_name: state.shopInfo?.name || 'Dokan Helper', phone: state.shopInfo?.contact || '' };
             const riskBadgeStyles =
               risk.level === 'High Risk'
                 ? 'bg-rose-100 text-rose-800 border-rose-200'
@@ -339,7 +343,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                             setSavingPhone(true);
                             try {
                               await onUpdatePhone(cust.id, waPhoneDraft);
-                              const url = buildBakiWhatsAppUrl(cust, shopName, waPhoneDraft);
+                              const url = buildBakiWhatsAppUrl(cust, shopContextForWa, waPhoneDraft);
                               window.open(url, '_blank', 'noopener,noreferrer');
                               setWaPromptId(null);
                             } finally {
@@ -354,7 +358,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                       <button
                         type="button"
                         onClick={() => {
-                          const url = buildBakiWhatsAppUrl(cust, shopName, '');
+                          const url = buildBakiWhatsAppUrl(cust, shopContextForWa, '');
                           window.open(url, '_blank', 'noopener,noreferrer');
                           setWaPromptId(null);
                         }}
@@ -395,7 +399,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                           type="button"
                           onClick={() => {
                             if (cust.phone && cust.phone.trim()) {
-                              const url = buildBakiWhatsAppUrl(cust, shopName);
+                              const url = buildBakiWhatsAppUrl(cust, shopContextForWa);
                               window.open(url, '_blank', 'noopener,noreferrer');
                             } else {
                               setWaPhoneDraft('');

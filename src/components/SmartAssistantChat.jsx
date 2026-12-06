@@ -22,6 +22,7 @@ import {
 import { sendAssistantChat, formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useShopProfile } from '../context/ShopProfileContext';
 import CartItemsEditor from './CartItemsEditor';
 
 const MODELS = [
@@ -449,6 +450,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
 
 export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const { t } = useLanguage();
+  const { profile } = useShopProfile();
   const storageKey = user?.id ? `dokan_chats_${user.id}` : null;
 
   // Chat sessions scoped to user.id
@@ -599,6 +601,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         message: text,
         history: historyForApi,
         state,
+        shopProfile: profile,
         modelId: activeModel.id,
         provider: activeModel.provider,
       });

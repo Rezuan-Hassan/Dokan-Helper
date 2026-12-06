@@ -3,6 +3,7 @@ import { X, Printer, MessageCircle, Copy } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { formatBdPhoneForWhatsApp } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useShopProfile } from '../context/ShopProfileContext';
 import BrandLogo from './BrandLogo';
 
 export default function CashMemoModal({
@@ -14,10 +15,16 @@ export default function CashMemoModal({
   onCopied,
 }) {
   const { t } = useLanguage();
+  const { profile } = useShopProfile();
   if (!isOpen || !transaction) return null;
 
-  const shopName = shopInfo?.name || 'My Dokan';
-  const shopPhone = shopInfo?.contact || '';
+  const shopName = profile?.shop_name || shopInfo?.name || t('appName');
+  const shopPhone = profile?.phone || shopInfo?.contact || '';
+  const shopAddress = profile?.address || '';
+  const shopLogoUrl = profile?.logo_url || '';
+  const bkashNumber = profile?.bkash_number || '';
+  const nagadNumber = profile?.nagad_number || '';
+  const memoFooter = profile?.memo_footer || '';
   const memoId = String(transaction.id || '').slice(0, 8).toUpperCase() || 'MEMO';
   const dateTime =
     transaction.timestamp ||
@@ -82,19 +89,25 @@ export default function CashMemoModal({
       .map((it, idx) => `${idx + 1}. ${it.name} (${it.qty}) — ৳${Math.round(it.total)}`)
       .join('\n');
     return [
-      `🧾 *${shopName}* — Digital Cash Memo`,
+      `🧾 *${shopName}* — ${t('memo.title')}`,
+      shopAddress ? shopAddress : null,
+      shopPhone ? `Tel: ${shopPhone}` : null,
       `Memo #${memoId} | ${dateTime}`,
-      `Customer: ${customerName}`,
+      `${t('memo.customer')}: ${customerName}`,
       `----------------------------`,
       itemLines,
       `----------------------------`,
-      `Total Bill: ৳${Math.round(totalBill)}`,
-      `Paid (${transaction.paymentMethod || 'Cash'}): ৳${Math.round(paidAmt)}`,
-      `Due / Baki: ৳${Math.round(dueAmt)}`,
+      `${t('memo.totalBill')}: ৳${Math.round(totalBill)}`,
+      `${t('memo.paid', { method: transaction.paymentMethod || 'Cash' })}: ৳${Math.round(paidAmt)}`,
+      `${t('memo.remainingDue')}: ৳${Math.round(dueAmt)}`,
       `Status: ${stampText}`,
+      bkashNumber ? `bKash: ${bkashNumber}` : null,
+      nagadNumber ? `Nagad: ${nagadNumber}` : null,
       ``,
-      `Powered by Dokan Helper`,
-    ].join('\n');
+      memoFooter || t('memo.poweredBy'),
+    ]
+      .filter((line) => line !== null)
+      .join('\n');
   };
 
   const handlePrint = () => {
@@ -141,12 +154,23 @@ export default function CashMemoModal({
         <div id="cash-memo-print-area" className="p-6 space-y-4 font-sans text-slate-800">
           {/* Shop Header */}
           <div className="text-center border-b border-dashed border-slate-300 pb-4">
-            <div className="inline-flex items-center justify-center mb-2 print:hidden">
-              <BrandLogo size="md" />
+            <div className="inline-flex items-center justify-center mb-2">
+              {shopLogoUrl ? (
+                <img
+                  src={shopLogoUrl}
+                  alt={shopName}
+                  className="w-11 h-11 rounded-full object-cover border border-emerald-200"
+                />
+              ) : (
+                <BrandLogo size="md" className="print:hidden" />
+              )}
             </div>
             <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">
               {shopName}
             </h2>
+            {shopAddress && (
+              <p className="text-[11px] text-slate-500 mt-0.5">{shopAddress}</p>
+            )}
             {shopPhone && (
               <p className="text-xs text-slate-500 mt-0.5">{shopPhone}</p>
             )}
@@ -215,8 +239,17 @@ export default function CashMemoModal({
           </div>
 
           {/* Footer */}
-          <div className="pt-3 border-t border-dashed border-slate-300 text-center">
-            <p className="text-[11px] font-semibold text-slate-400">
+          <div className="pt-3 border-t border-dashed border-slate-300 text-center space-y-1">
+            {(bkashNumber || nagadNumber) && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-semibold text-slate-600">
+                {bkashNumber && <span>bKash: {bkashNumber}</span>}
+                {nagadNumber && <span>Nagad: {nagadNumber}</span>}
+              </div>
+            )}
+            {memoFooter && (
+              <p className="text-[11px] font-medium text-slate-600">{memoFooter}</p>
+            )}
+            <p className="text-[10px] font-semibold text-slate-400">
               {t('memo.poweredBy')}
             </p>
           </div>

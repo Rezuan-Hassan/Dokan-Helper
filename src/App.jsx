@@ -15,7 +15,9 @@ import DocsView from './components/DocsView';
 import AuthView from './components/AuthView';
 import Toast from './components/Toast';
 import FloatingAiHelper from './components/FloatingAiHelper';
+import ShopProfile from './components/ShopProfile';
 import { useLanguage } from './i18n/LanguageContext';
+import { ShopProfileProvider } from './context/ShopProfileContext';
 
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import {
@@ -330,30 +332,32 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F7F6] text-slate-800 flex font-sans">
-      {/* Sidebar */}
-      <Sidebar
-        currentTab={currentTab}
-        setCurrentTab={handleTabChange}
-        isMobileOpen={isMobileOpen}
-        setIsMobileOpen={setIsMobileOpen}
-        onSignOut={handleSignOut}
-        state={state}
-      />
-
-      {/* Main App Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
-        {/* Header */}
-        <Header
+    <ShopProfileProvider user={user}>
+      <div className="min-h-screen bg-[#F4F7F6] text-slate-800 flex font-sans">
+        {/* Sidebar */}
+        <Sidebar
           currentTab={currentTab}
+          setCurrentTab={handleTabChange}
+          isMobileOpen={isMobileOpen}
           setIsMobileOpen={setIsMobileOpen}
           onSignOut={handleSignOut}
-          shopInfo={state.shopInfo}
-          syncStatus={syncStatus}
-          inventory={state.inventory}
-          customers={state.customersBaki}
-          onNavigateTab={handleTabChange}
+          state={state}
         />
+
+        {/* Main App Content Area */}
+        <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+          {/* Header */}
+          <Header
+            currentTab={currentTab}
+            setIsMobileOpen={setIsMobileOpen}
+            onSignOut={handleSignOut}
+            shopInfo={state.shopInfo}
+            userEmail={user?.email}
+            syncStatus={syncStatus}
+            inventory={state.inventory}
+            customers={state.customersBaki}
+            onNavigateTab={handleTabChange}
+          />
 
         {/* Content Container */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
@@ -436,6 +440,13 @@ export default function App() {
                   state={state}
                 />
               )}
+
+              {currentTab === 'profile' && (
+                <ShopProfile
+                  user={user}
+                  onNotify={showToast}
+                />
+              )}
             </>
           )}
         </main>
@@ -481,5 +492,6 @@ export default function App() {
       {/* Toast Notification */}
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
+    </ShopProfileProvider>
   );
 }

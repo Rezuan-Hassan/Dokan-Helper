@@ -206,10 +206,22 @@ export function formatBdPhoneForWhatsApp(phone) {
   return normalized;
 }
 
-export function buildBakiWhatsAppUrl(customer, shopName = 'My Dokan', overridePhone = '') {
+export function buildBakiWhatsAppUrl(customer, shopOrProfile = 'My Dokan', overridePhone = '') {
   const name = customer?.customerName || customer?.name || 'Customer';
   const totalDue = Math.round(Number(customer?.totalDue ?? customer?.total_due ?? 0) || 0);
-  const message = `আসসালামু আলাইকুম ${name} ভাই, ${shopName || 'My Dokan'} থেকে বলছি। আপনার মোট বাকি ৳${totalDue} টাকা। সুবিধামতো পরিশোধ করে দিলে উপকৃত হবো। ধন্যবাদ!`;
+  const isObj = shopOrProfile && typeof shopOrProfile === 'object';
+  const shopName = isObj ? (shopOrProfile.shop_name || shopOrProfile.name || 'My Dokan') : (shopOrProfile || 'My Dokan');
+  const shopPhone = isObj ? (shopOrProfile.phone || '') : '';
+  const bkash = isObj ? (shopOrProfile.bkash_number || '') : '';
+  const nagad = isObj ? (shopOrProfile.nagad_number || '') : '';
+
+  const paymentParts = [];
+  if (bkash) paymentParts.push(`bKash: ${bkash}`);
+  if (nagad) paymentParts.push(`Nagad: ${nagad}`);
+  const paymentLine = paymentParts.length > 0 ? ` পেমেন্ট করতে পারেন (${paymentParts.join(', ')})।` : '';
+  const contactLine = shopPhone ? ` যোগাযোগ: ${shopPhone}।` : '';
+
+  const message = `আসসালামু আলাইকুম ${name} ভাই, ${shopName} থেকে বলছি। আপনার মোট বাকি ৳${totalDue} টাকা। সুবিধামতো পরিশোধ করে দিলে উপকৃত হবো।${paymentLine}${contactLine} ধন্যবাদ!`;
   const formattedPhone = formatBdPhoneForWhatsApp(overridePhone || customer?.phone || '');
   const encoded = encodeURIComponent(message);
   return formattedPhone

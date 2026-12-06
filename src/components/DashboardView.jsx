@@ -14,6 +14,8 @@ import {
   CreditCard,
   Banknote,
   Smartphone,
+  Store,
+  X,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -28,6 +30,7 @@ import {
 } from 'recharts';
 import { formatTaka } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useShopProfile } from '../context/ShopProfileContext';
 import { ProductBadgeIcon, getTransactionIconMeta } from '../utils/productIconMapper';
 
 function CustomTooltip({ active, payload, label }) {
@@ -56,10 +59,12 @@ export default function DashboardView({
   onQuickCheckout,
 }) {
   const { t } = useLanguage();
+  const { profile, loadingProfile } = useShopProfile();
   const [chartType, setChartType] = useState('area');
   const [productSearch, setProductSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [cart, setCart] = useState([]);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const todayTrend = state.weeklyTrends?.[state.weeklyTrends.length - 1] || {
     sales: 0,
@@ -206,7 +211,9 @@ export default function DashboardView({
     setCart([]);
   };
 
-  const ownerGreeting = state.shopInfo?.proprietor ? `, ${state.shopInfo.proprietor}` : '';
+  const ownerNameVal = profile?.owner_name || state.shopInfo?.proprietor || '';
+  const ownerGreeting = ownerNameVal ? `, ${ownerNameVal}` : '';
+  const showSetupBanner = !loadingProfile && profile && !profile.shop_name?.trim() && !bannerDismissed;
 
   const kpiCards = [
     {
@@ -255,6 +262,29 @@ export default function DashboardView({
 
   return (
     <div className="space-y-5">
+      {/* Gentle Profile Setup Banner when shop_name is empty */}
+      {showSetupBanner && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+          <button
+            type="button"
+            onClick={() => onNavigateTab('profile')}
+            className="flex items-center gap-2.5 text-left text-emerald-900 font-medium hover:text-[#059669] transition"
+          >
+            <Store className="w-4 h-4 text-[#10B981] shrink-0" />
+            <span>{t('profile.setupBannerText')}</span>
+            <span className="font-bold underline shrink-0">{t('profile.setupBannerCta')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBannerDismissed(true)}
+            className="p-1 text-emerald-700/70 hover:text-emerald-900 rounded-lg"
+            aria-label="Dismiss"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Page Title */}
       <div>
         <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
