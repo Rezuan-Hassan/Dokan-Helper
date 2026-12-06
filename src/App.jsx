@@ -327,7 +327,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-cream-100 text-slate-800 flex font-sans">
+    <div className="min-h-screen bg-[#F4F7F6] text-slate-800 flex font-sans">
       {/* Sidebar */}
       <Sidebar
         currentTab={currentTab}
@@ -347,6 +347,9 @@ export default function App() {
           onSignOut={handleSignOut}
           shopInfo={state.shopInfo}
           syncStatus={syncStatus}
+          inventory={state.inventory}
+          customers={state.customersBaki}
+          onNavigateTab={handleTabChange}
         />
 
         {/* Content Container */}
@@ -374,6 +377,10 @@ export default function App() {
                 <DashboardView
                   state={state}
                   onNavigateTab={handleTabChange}
+                  onQuickCheckout={(checkoutData) => {
+                    setParsedHitlData(checkoutData);
+                    setIsHitlModalOpen(true);
+                  }}
                 />
               )}
 

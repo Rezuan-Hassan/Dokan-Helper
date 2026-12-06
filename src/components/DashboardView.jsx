@@ -1,43 +1,46 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  Wallet, 
-  BookOpen, 
-  Sparkles, 
-  ArrowUpRight, 
-  ChevronRight
+import React, { useState, useMemo } from 'react';
+import {
+  TrendingUp,
+  TrendingDown,
+  Wallet,
+  BookOpen,
+  Search,
+  ShoppingCart,
+  Plus,
+  Minus,
+  Trash2,
+  AlertTriangle,
+  Package,
+  CreditCard,
+  Banknote,
+  Smartphone,
 } from 'lucide-react';
-import { 
-  AreaChart, 
-  Area, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
   ResponsiveContainer,
   BarChart,
   Bar,
-  Legend
 } from 'recharts';
-import { formatTaka, generateBusinessInsights, getLiveGeminiInsights } from '../services/dokanApi';
+import { formatTaka } from '../services/dokanApi';
+import { useLanguage } from '../i18n/LanguageContext';
 
 function CustomTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
     return (
-      <div className="p-3 bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-2xl shadow-xl text-xs space-y-1.5 min-w-[130px]">
-        <div className="font-bold text-slate-700 pb-1 border-b border-slate-100 flex items-center justify-between">
-          <span>{label}</span>
-        </div>
+      <div className="p-3 bg-white border border-[#E8EFEC] rounded-2xl shadow-lg text-xs space-y-1.5 min-w-[130px]">
+        <div className="font-bold text-slate-700 pb-1 border-b border-slate-100">{label}</div>
         {payload.map((entry, index) => (
           <div key={index} className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-1.5 capitalize font-medium" style={{ color: entry.color }}>
+            <span className="flex items-center gap-1.5 font-medium" style={{ color: entry.color }}>
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
               {entry.name}:
             </span>
-            <span className="font-bold text-slate-800">
-              {formatTaka(entry.value)}
-            </span>
+            <span className="font-bold text-slate-800">{formatTaka(entry.value)}</span>
           </div>
         ))}
       </div>
@@ -46,323 +49,748 @@ function CustomTooltip({ active, payload, label }) {
   return null;
 }
 
-export default function DashboardView({ 
-  state, 
-  onNavigateTab
+export default function DashboardView({
+  state,
+  onNavigateTab,
+  onQuickCheckout,
 }) {
-  const [txFilter, setTxFilter] = useState('all');
+  const { t } = useLanguage();
   const [chartType, setChartType] = useState('area');
-  const [insights, setInsights] = useState(() => generateBusinessInsights(state));
-  const [isFetchingInsights, setIsFetchingInsights] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [cart, setCart] = useState([]);
 
-  // Fetch live Gemini insights seamlessly
-  useEffect(() => {
-    let isMounted = true;
-    setIsFetchingInsights(true);
-    getLiveGeminiInsights(state).then(res => {
-      if (isMounted && res && res.length > 0) {
-        setInsights(res);
-      }
-    }).finally(() => {
-      if (isMounted) setIsFetchingInsights(false);
-    });
-
-    return () => { isMounted = false; };
-  }, [state]);
-
-  const todayTrend = state.weeklyTrends[state.weeklyTrends.length - 1] || { sales: 0, expenses: 0 };
+  const todayTrend = state.weeklyTrends?.[state.weeklyTrends.length - 1] || {
+    sales: 0,
+    expenses: 0,
+  };
   const todaySales = todayTrend.sales || 0;
   const todayExpenses = todayTrend.expenses || 0;
   const todayNetProfit = todaySales - todayExpenses;
   const marginPct = todaySales > 0 ? Math.round((todayNetProfit / todaySales) * 100) : 0;
-  const totalBaki = state.customersBaki.reduce((sum, c) => sum + (c.totalDue || 0), 0);
+  const totalBaki = (state.customersBaki || []).reduce(
+    (sum, c) => sum + (c.totalDue || 0),
+    0
+  );
+  const pendingCustomersCount = (state.customersBaki || []).filter(
+    (c) => c.totalDue > 0
+  ).length;
 
-  const filteredTransactions = state.transactions.filter(tx => {
-    if (txFilter === 'all') return true;
-    return tx.type === txFilter;
-  });
+  // Live Top Products from real transactions (zero dummy data)
+  const topProducts = useMemo(() => {
+    const map = new Map();
+    for (const tx of state.transactions || []) {
+      if (tx.type !== 'sale' && tx.type !== 'baki') continue;
+      if (Array.isArray(tx.items) && tx.items.length > 0) {
+        for (const it of tx.items) {
+          const name = it.item_name || it.name;
+          if (!name) continue;
+          const prev = map.get(name) || { name, qty: 0, unit: it.unit || 'pcs', revenue: 0 };
+          prev.qty += Number(it.quantity) || 1;
+          prev.revenue += Number(it.line_total ?? it.total) || 0;
+          map.set(name, prev);
+        }
+      } else if (tx.itemName) {
+        const prev = map.get(tx.itemName) || {
+          name: tx.itemName,
+          qty: 0,
+          unit: tx.unit || 'pcs',
+          revenue: 0,
+        };
+        prev.qty += Number(tx.quantity) || 1;
+        prev.revenue += Number(tx.amount) || 0;
+        map.set(tx.itemName, prev);
+      }
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 4);
+  }, [state.transactions]);
+
+  // Low stock / critical alerts from live inventory
+  const inventoryAlerts = useMemo(() => {
+    return (state.inventory || [])
+      .filter((i) => i.stock <= i.lowStockThreshold)
+      .sort((a, b) => a.stock - b.stock)
+      .slice(0, 4);
+  }, [state.inventory]);
+
+  // Quick Sale Right Panel (live inventory)
+  const categories = useMemo(() => {
+    const cats = new Set((state.inventory || []).map((i) => i.category).filter(Boolean));
+    return ['All', ...Array.from(cats).slice(0, 5)];
+  }, [state.inventory]);
+
+  const filteredProducts = useMemo(() => {
+    return (state.inventory || [])
+      .filter((item) => {
+        const matchesCat =
+          selectedCategory === 'All' || item.category === selectedCategory;
+        const matchesSearch =
+          !productSearch.trim() ||
+          item.name.toLowerCase().includes(productSearch.toLowerCase());
+        return matchesCat && matchesSearch;
+      })
+      .slice(0, 8);
+  }, [state.inventory, selectedCategory, productSearch]);
+
+  const addToCart = (item) => {
+    setCart((prev) => {
+      const existing = prev.find((c) => c.matchedItemId === item.id);
+      if (existing) {
+        return prev.map((c) =>
+          c.matchedItemId === item.id
+            ? {
+                ...c,
+                quantity: c.quantity + 1,
+                line_total: Math.round((c.quantity + 1) * c.unit_price),
+              }
+            : c
+        );
+      }
+      const price = Number(item.sellingPrice) || Number(item.costPrice) || 0;
+      return [
+        ...prev,
+        {
+          matchedItemId: item.id,
+          item_name: item.name,
+          quantity: 1,
+          unit: item.unit || 'pcs',
+          buy_price: Number(item.costPrice) || 0,
+          sell_price: price,
+          unit_price: price,
+          line_total: price,
+        },
+      ];
+    });
+  };
+
+  const updateCartQty = (id, delta) => {
+    setCart((prev) =>
+      prev
+        .map((c) => {
+          if (c.matchedItemId !== id) return c;
+          const nextQty = Math.max(0, c.quantity + delta);
+          return {
+            ...c,
+            quantity: nextQty,
+            line_total: Math.round(nextQty * c.unit_price),
+          };
+        })
+        .filter((c) => c.quantity > 0)
+    );
+  };
+
+  const cartSubtotal = cart.reduce((s, c) => s + (Number(c.line_total) || 0), 0);
+
+  const handleCheckout = () => {
+    if (cart.length === 0 || !onQuickCheckout) return;
+    onQuickCheckout({
+      rawPrompt: cart.map((c) => `${c.quantity} ${c.unit} ${c.item_name}`).join(', '),
+      provider: 'Quick Sale POS',
+      source: 'Quick Sale POS',
+      parsed: {
+        type: 'sale',
+        title: cart.map((c) => `${c.item_name} (${c.quantity} ${c.unit})`).join(', '),
+        amount: cartSubtotal,
+        total_amount: cartSubtotal,
+        paid_amount: cartSubtotal,
+        due_amount: 0,
+        items: cart,
+        paymentMethod: 'Cash',
+        customerName: 'Walk-in Customer',
+        confidence: 100,
+      },
+    });
+    setCart([]);
+  };
+
+  const ownerGreeting = state.shopInfo?.proprietor ? `, ${state.shopInfo.proprietor}` : '';
+
+  const kpiCards = [
+    {
+      label: t('dashboard.todaySales'),
+      value: formatTaka(todaySales),
+      sub: todaySales > 0 ? t('dashboard.salesSub') : t('dashboard.noSalesSub'),
+      icon: TrendingUp,
+      circleBg: 'bg-emerald-100 text-emerald-600',
+      subColor: 'text-emerald-600',
+    },
+    {
+      label: t('dashboard.todayExpenses'),
+      value: formatTaka(todayExpenses),
+      sub: todayExpenses > 0 ? t('dashboard.expensesSub') : t('dashboard.noExpensesSub'),
+      icon: TrendingDown,
+      circleBg: 'bg-sky-100 text-sky-600',
+      subColor: 'text-slate-500',
+    },
+    {
+      label: t('dashboard.netProfit'),
+      value: formatTaka(todayNetProfit),
+      sub: t('dashboard.profitMargin', { pct: marginPct }),
+      icon: Wallet,
+      circleBg: 'bg-violet-100 text-violet-600',
+      subColor: todayNetProfit >= 0 ? 'text-emerald-600' : 'text-rose-600',
+    },
+    {
+      label: t('dashboard.totalDue'),
+      value: formatTaka(totalBaki),
+      sub:
+        pendingCustomersCount > 0
+          ? t('dashboard.pendingCustomers', { count: pendingCustomersCount })
+          : t('dashboard.allCleared'),
+      icon: BookOpen,
+      circleBg: 'bg-amber-100 text-amber-600',
+      subColor: pendingCustomersCount > 0 ? 'text-amber-600' : 'text-emerald-600',
+    },
+  ];
+
+  const pastelCircles = [
+    'bg-emerald-50 text-emerald-600',
+    'bg-sky-50 text-sky-600',
+    'bg-violet-50 text-violet-600',
+    'bg-amber-50 text-amber-600',
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* 4 Glass KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Sales */}
-        <div className="glass-card glass-card-hover rounded-3xl p-5 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Today's Sales
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-brand-50 text-brand-600 border border-brand-200/80 flex items-center justify-center">
-              <TrendingUp className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2.5">
-            <div className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              {formatTaka(todaySales)}
-            </div>
-            <div className="text-[11px] font-medium text-brand-700 mt-0.5">
-              <span>{todaySales > 0 ? "Today's counter inflow" : 'No sales recorded today'}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Expenses */}
-        <div className="glass-card glass-card-hover rounded-3xl p-5 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Today's Expenses
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-coral-50 text-coral-600 border border-coral-200/80 flex items-center justify-center">
-              <TrendingDown className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2.5">
-            <div className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              {formatTaka(todayExpenses)}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">
-              Operating & Utilities
-            </div>
-          </div>
-        </div>
-
-        {/* Net Profit */}
-        <div className="glass-card glass-card-hover rounded-3xl p-5 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Net Profit
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/80 flex items-center justify-center">
-              <Wallet className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2.5">
-            <div className={`text-2xl font-extrabold tracking-tight ${todayNetProfit >= 0 ? 'text-brand-700' : 'text-coral-600'}`}>
-              {formatTaka(todayNetProfit)}
-            </div>
-            <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
-              {todaySales > 0 ? `Margin ~${marginPct}%` : 'Awaiting sales'}
-            </div>
-          </div>
-        </div>
-
-        {/* Total Baki */}
-        <div className="glass-card glass-card-hover rounded-3xl p-5 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Pending Baki (Dues)
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/80 flex items-center justify-center">
-              <BookOpen className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2.5">
-            <div className="text-2xl font-extrabold text-amber-900 tracking-tight">
-              {formatTaka(totalBaki)}
-            </div>
-            <div className="flex items-center justify-between text-[11px] font-semibold text-amber-700 mt-0.5">
-              <span>{state.customersBaki.filter(c => c.totalDue > 0).length} customers</span>
-              <button 
-                onClick={() => onNavigateTab('baki')}
-                className="hover:underline flex items-center"
-              >
-                View <ChevronRight className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-        </div>
+    <div className="space-y-5">
+      {/* Page Title */}
+      <div>
+        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+          {t('dashboard.title')}
+        </h2>
+        <p className="text-xs text-slate-500 mt-0.5">
+          {t('dashboard.subtitle', { name: ownerGreeting })}
+        </p>
       </div>
 
-      {/* Main Grid: Chart & AI Insights */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Weekly Cashflow Trends (2 cols) */}
-        <div className="lg:col-span-2 glass-panel rounded-3xl p-5 lg:p-6 shadow-glass">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div>
-              <h3 className="font-bold text-slate-800 text-sm">7-Day Cashflow</h3>
-              <p className="text-xs text-slate-400">Sales vs. Expenses</p>
-            </div>
-
-            <div className="flex items-center bg-slate-100/90 p-1 rounded-xl text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setChartType('area')}
-                className={`px-2.5 py-0.5 rounded-lg transition ${chartType === 'area' ? 'bg-white text-slate-800 shadow-xs font-semibold' : 'text-slate-500'}`}
-              >
-                Area
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartType('bar')}
-                className={`px-2.5 py-0.5 rounded-lg transition ${chartType === 'bar' ? 'bg-white text-slate-800 shadow-xs font-semibold' : 'text-slate-500'}`}
-              >
-                Bar
-              </button>
-            </div>
-          </div>
-
-          <div className="w-full h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              {chartType === 'area' ? (
-                <AreaChart data={state.weeklyTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.3}/>
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0.01}/>
-                    </linearGradient>
-                    <linearGradient id="expGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#FB7185" stopOpacity={0.25}/>
-                      <stop offset="95%" stopColor="#FB7185" stopOpacity={0.01}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                  <XAxis dataKey="day" stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={{ stroke: '#F1F5F9' }} />
-                  <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `৳${(val / 1000).toFixed(0)}k`} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Area type="monotone" dataKey="sales" name="Sales" stroke="#10B981" strokeWidth={2} fillOpacity={1} fill="url(#salesGrad)" />
-                  <Area type="monotone" dataKey="expenses" name="Expenses" stroke="#FB7185" strokeWidth={1.5} fillOpacity={1} fill="url(#expGrad)" />
-                </AreaChart>
-              ) : (
-                <BarChart data={state.weeklyTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                  <XAxis dataKey="day" stroke="#94A3B8" fontSize={11} tickLine={false} />
-                  <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} tickFormatter={(val) => `৳${(val / 1000).toFixed(0)}k`} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                  <Bar dataKey="sales" name="Sales" fill="#10B981" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="expenses" name="Expenses" fill="#FB7185" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              )}
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* AI Business Insights (1 col) */}
-        <div className="glass-panel rounded-3xl p-5 shadow-glass flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-brand-600" />
-                <h3 className="font-bold text-slate-800 text-sm">Smart Insights</h3>
-              </div>
-              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                AI Advisory
-              </span>
-            </div>
-
-            <div className="space-y-2.5">
-              {insights.map((insight) => (
+      {/* Main Workspace + Right Quick Sale Panel */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left/Center Main Column */}
+        <div className="xl:col-span-8 space-y-5">
+          {/* 4 KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {kpiCards.map((kpi, idx) => {
+              const Icon = kpi.icon;
+              return (
                 <div
-                  key={insight.id}
-                  className={`p-3 rounded-2xl border text-xs transition ${
-                    insight.type === 'warning'
-                      ? 'bg-coral-50/60 border-coral-200/70 text-coral-950'
-                      : insight.type === 'tip'
-                      ? 'bg-amber-50/60 border-amber-200/70 text-amber-950'
-                      : 'bg-brand-50/60 border-brand-200/70 text-brand-950'
-                  }`}
+                  key={idx}
+                  className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass hover:shadow-glass-hover transition"
                 >
-                  <div className="font-bold flex items-center gap-1.5">
-                    <span>{insight.type === 'warning' ? '⚠️' : insight.type === 'tip' ? '💡' : '📈'}</span>
-                    <span>{insight.title}</span>
-                  </div>
-                  <p className="text-[11px] opacity-85 mt-1 leading-relaxed">
-                    {insight.desc}
-                  </p>
-                  {insight.actionText && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (insight.id === 'insight-stock') onNavigateTab('inventory');
-                        else if (insight.id === 'insight-baki') onNavigateTab('baki');
-                      }}
-                      className="mt-1.5 text-[11px] font-bold flex items-center gap-1 text-slate-700 hover:text-brand-700"
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-500">{kpi.label}</span>
+                    <div
+                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${kpi.circleBg}`}
                     >
-                      <span>{insight.actionText}</span>
-                      <ChevronRight className="w-3 h-3" />
-                    </button>
-                  )}
+                      <Icon className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 text-xl font-extrabold text-slate-900 tracking-tight">
+                    {kpi.value}
+                  </div>
+                  <div className={`text-[11px] font-semibold mt-1 ${kpi.subColor}`}>
+                    {kpi.sub}
+                  </div>
                 </div>
-              ))}
+              );
+            })}
+          </div>
+
+          {/* Middle Row: Sales Overview Chart + Top Products */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Sales Overview */}
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <h3 className="font-bold text-slate-900 text-sm">
+                  {t('dashboard.salesOverview')}
+                </h3>
+                <div className="inline-flex items-center bg-[#F4F7F6] p-0.5 rounded-xl text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setChartType('area')}
+                    className={`px-2.5 py-1 rounded-lg transition ${
+                      chartType === 'area'
+                        ? 'bg-[#10B981] text-white shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {t('dashboard.chartArea')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartType('bar')}
+                    className={`px-2.5 py-1 rounded-lg transition ${
+                      chartType === 'bar'
+                        ? 'bg-[#10B981] text-white shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {t('dashboard.chartBar')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  {chartType === 'area' ? (
+                    <AreaChart
+                      data={state.weeklyTrends}
+                      margin={{ top: 5, right: 5, left: -20, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient id="dashSalesGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#10B981" stopOpacity={0.28} />
+                          <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="dashExpGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#0EA5E9" stopOpacity={0.18} />
+                          <stop offset="95%" stopColor="#0EA5E9" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EEF2F0" />
+                      <XAxis
+                        dataKey="day"
+                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip content={<CustomTooltip />} />
+                      <Area
+                        type="monotone"
+                        dataKey="sales"
+                        name={t('dashboard.salesLabel')}
+                        stroke="#10B981"
+                        strokeWidth={2.5}
+                        fillOpacity={1}
+                        fill="url(#dashSalesGrad)"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="expenses"
+                        name={t('dashboard.expensesLabel')}
+                        stroke="#0EA5E9"
+                        strokeWidth={2}
+                        fillOpacity={1}
+                        fill="url(#dashExpGrad)"
+                      />
+                    </AreaChart>
+                  ) : (
+                    <BarChart
+                      data={state.weeklyTrends}
+                      margin={{ top: 5, right: 5, left: -20, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EEF2F0" />
+                      <XAxis
+                        dataKey="day"
+                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip content={<CustomTooltip />} />
+                      <Bar
+                        dataKey="sales"
+                        name={t('dashboard.salesLabel')}
+                        fill="#10B981"
+                        radius={[6, 6, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="expenses"
+                        name={t('dashboard.expensesLabel')}
+                        fill="#0EA5E9"
+                        radius={[6, 6, 0, 0]}
+                      />
+                    </BarChart>
+                  )}
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* Top Products */}
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass flex flex-col">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-bold text-slate-900 text-sm">
+                  {t('dashboard.topProducts')}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('inventory')}
+                  className="text-xs font-semibold text-[#10B981] hover:text-[#059669]"
+                >
+                  {t('dashboard.viewAll')}
+                </button>
+              </div>
+
+              {topProducts.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center text-center text-xs text-slate-400 py-8">
+                  {t('dashboard.noTopProducts')}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {topProducts.map((prod, idx) => (
+                    <div
+                      key={prod.name}
+                      className="flex items-center justify-between gap-3 py-1.5"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                            pastelCircles[idx % pastelCircles.length]
+                          }`}
+                        >
+                          <Package className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-800 truncate">
+                            {prod.name}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {t('dashboard.unitsSold', { qty: prod.qty, unit: prod.unit })}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-xs font-extrabold text-slate-900 shrink-0">
+                        {formatTaka(prod.revenue)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom Row: Recent Transactions + Inventory Alerts */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Recent Transactions */}
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-bold text-slate-900 text-sm">
+                  {t('dashboard.recentTransactions')}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('transactions')}
+                  className="text-xs font-semibold text-[#10B981] hover:text-[#059669]"
+                >
+                  {t('dashboard.viewAll')}
+                </button>
+              </div>
+
+              {(state.transactions || []).length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  {t('dashboard.noTransactions')}
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {state.transactions.slice(0, 5).map((tx) => {
+                    const isCash = tx.paymentMethod === 'Cash';
+                    const isDigital =
+                      tx.paymentMethod === 'bKash' || tx.paymentMethod === 'Nagad';
+                    const isDue = tx.type === 'baki' || (tx.dueAmount && tx.dueAmount > 0);
+                    return (
+                      <div
+                        key={tx.id}
+                        className="py-2.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                              isCash
+                                ? 'bg-emerald-50 text-emerald-600'
+                                : isDigital
+                                ? 'bg-sky-50 text-sky-600'
+                                : 'bg-amber-50 text-amber-600'
+                            }`}
+                          >
+                            {isCash ? (
+                              <Banknote className="w-4 h-4" />
+                            ) : isDigital ? (
+                              <Smartphone className="w-4 h-4" />
+                            ) : (
+                              <CreditCard className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-800 truncate">
+                              {tx.description}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {tx.customer || t('hitl.customerNamePhOpt')} • {tx.timestamp}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <div className="text-xs font-extrabold text-slate-900">
+                            {tx.type === 'expense' ? '-' : ''}
+                            {formatTaka(tx.amount)}
+                          </div>
+                          <span
+                            className={`inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              isDue
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
+                            {isDue ? t('dashboard.unpaid') : t('dashboard.completed')}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Inventory Alerts */}
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-bold text-slate-900 text-sm">
+                  {t('dashboard.inventoryAlerts')}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('inventory')}
+                  className="text-xs font-semibold text-[#10B981] hover:text-[#059669]"
+                >
+                  {t('dashboard.manageInventory')}
+                </button>
+              </div>
+
+              {inventoryAlerts.length === 0 ? (
+                <div className="py-10 text-center text-xs text-emerald-700 bg-emerald-50/50 rounded-xl border border-emerald-100">
+                  {t('dashboard.allStockHealthy')}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {inventoryAlerts.map((item) => {
+                    const isCritical =
+                      item.stock === 0 || item.stock <= item.lowStockThreshold / 2;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 ${
+                          isCritical
+                            ? 'bg-rose-50/90 border-rose-200'
+                            : 'bg-amber-50/90 border-amber-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                              isCritical
+                                ? 'bg-rose-100 text-rose-600'
+                                : 'bg-amber-100 text-amber-600'
+                            }`}
+                          >
+                            <AlertTriangle className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 truncate">
+                              {item.name}
+                            </div>
+                            <div
+                              className={`text-[11px] font-semibold ${
+                                isCritical ? 'text-rose-700' : 'text-amber-700'
+                              }`}
+                            >
+                              {isCritical
+                                ? t('dashboard.criticalLeft', {
+                                    qty: item.stock,
+                                    unit: item.unit,
+                                  })
+                                : t('dashboard.lowLeft', {
+                                    qty: item.stock,
+                                    unit: item.unit,
+                                  })}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTab('inventory')}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white shrink-0 transition ${
+                            isCritical
+                              ? 'bg-rose-600 hover:bg-rose-700'
+                              : 'bg-amber-500 hover:bg-amber-600'
+                          }`}
+                        >
+                          {isCritical
+                            ? t('dashboard.reorderNow')
+                            : t('dashboard.reorder')}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Recent Ledger Table */}
-      <div className="glass-panel rounded-3xl p-5 lg:p-6 shadow-glass">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-          <h3 className="font-bold text-slate-800 text-sm">Recent Ledger Entries</h3>
-
-          <div className="flex items-center gap-1 bg-slate-100/90 p-0.5 rounded-xl text-xs font-medium">
-            {['all', 'sale', 'expense', 'baki'].map((tab) => (
+        {/* Right Side: Quick Sale & POS Cart Panel (from Reference Screenshot 2) */}
+        <div className="xl:col-span-4 bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-slate-900 text-sm">
+              {t('dashboard.quickSale')}
+            </h3>
+            {cart.length > 0 && (
               <button
-                key={tab}
-                onClick={() => setTxFilter(tab)}
-                className={`px-2.5 py-1 rounded-lg capitalize transition ${
-                  txFilter === tab
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-500 hover:text-slate-800'
+                type="button"
+                onClick={() => setCart([])}
+                className="text-[11px] font-semibold text-rose-600 hover:text-rose-700"
+              >
+                {t('dashboard.clearCart')}
+              </button>
+            )}
+          </div>
+
+          {/* Search Products */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={productSearch}
+              onChange={(e) => setProductSearch(e.target.value)}
+              placeholder={t('dashboard.searchProducts')}
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E2EBE7] bg-[#F8FAF9] focus:bg-white focus:border-[#10B981] focus:outline-none text-xs"
+            />
+          </div>
+
+          {/* Category Pills */}
+          <div className="flex flex-wrap gap-1.5">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                  selectedCategory === cat
+                    ? 'bg-[#10B981] text-white'
+                    : 'bg-[#F4F7F6] text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
                 }`}
               >
-                {tab === 'all' ? 'All' : tab === 'sale' ? 'Sales' : tab === 'expense' ? 'Expenses' : 'Baki'}
+                {cat === 'All' ? t('dashboard.allCategories') : cat}
               </button>
             ))}
           </div>
-        </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200/70 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                <th className="py-2 px-3">Type</th>
-                <th className="py-2 px-3">Description</th>
-                <th className="py-2 px-3">Customer</th>
-                <th className="py-2 px-3">Payment</th>
-                <th className="py-2 px-3">Time</th>
-                <th className="py-2 px-3 text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredTransactions.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-slate-400">
-                    No transactions yet — tap the mic or type a sale to get started
-                  </td>
-                </tr>
-              ) : (
-                filteredTransactions.slice(0, 6).map((tx) => (
-                <tr key={tx.id} className="hover:bg-slate-50/60 transition">
-                  <td className="py-2.5 px-3">
-                    <span className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                      tx.type === 'sale' ? 'bg-brand-50 text-brand-700 border border-brand-200/60' :
-                      tx.type === 'expense' ? 'bg-coral-50 text-coral-700 border border-coral-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'
-                    }`}>
-                      {tx.type === 'sale' ? 'Sale' : tx.type === 'expense' ? 'Expense' : 'Baki'}
+          {/* Quick Add Product Grid */}
+          {filteredProducts.length > 0 && (
+            <div className="grid grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+              {filteredProducts.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => addToCart(item)}
+                  className="text-left p-2.5 rounded-xl border border-[#E8EFEC] hover:border-[#10B981] hover:bg-emerald-50/40 transition group"
+                >
+                  <div className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-800">
+                    {item.name}
+                  </div>
+                  <div className="flex items-center justify-between mt-1 text-[11px]">
+                    <span className="font-bold text-[#10B981]">
+                      {formatTaka(item.sellingPrice || item.costPrice)}
                     </span>
-                  </td>
-                  <td className="py-2.5 px-3 font-medium text-slate-800">
-                    {tx.description}
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-500">
-                    {tx.customer || 'Walk-in'}
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-400">
-                    {tx.paymentMethod}
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap text-[11px]">
-                    {tx.timestamp}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-bold">
-                    <span className={tx.type === 'expense' ? 'text-coral-600' : 'text-slate-900'}>
-                      {tx.type === 'expense' ? '-' : '+'}{formatTaka(tx.amount)}
+                    <span className="text-slate-400">
+                      {item.stock} {item.unit}
                     </span>
-                  </td>
-                </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Cart Items */}
+          <div className="border-t border-slate-100 pt-3 space-y-2.5">
+            <div className="text-xs font-bold text-slate-700">
+              {t('dashboard.cartItems', { count: cart.length })}
+            </div>
+
+            {cart.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-400 bg-[#F8FAF9] rounded-xl border border-dashed border-[#E2EBE7] px-3">
+                {t('dashboard.cartEmpty')}
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {cart.map((c) => (
+                  <div
+                    key={c.matchedItemId}
+                    className="p-2.5 rounded-xl bg-[#F8FAF9] border border-[#E8EFEC] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 truncate">
+                        {c.item_name}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(c.matchedItemId, -1)}
+                          className="w-5 h-5 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="text-xs font-bold text-slate-800 min-w-[24px] text-center">
+                          {c.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(c.matchedItemId, 1)}
+                          className="w-5 h-5 rounded-md bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-extrabold text-slate-900">
+                        {formatTaka(c.line_total)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(c.matchedItemId, -c.quantity)}
+                        className="p-1 text-slate-400 hover:text-rose-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Cart Footer */}
+          <div className="border-t border-slate-100 pt-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between text-slate-500">
+              <span>{t('dashboard.subtotal')}</span>
+              <span className="font-semibold text-slate-800">{formatTaka(cartSubtotal)}</span>
+            </div>
+            <div className="flex items-center justify-between text-sm font-extrabold text-slate-900">
+              <span>{t('dashboard.total')}</span>
+              <span>{formatTaka(cartSubtotal)}</span>
+            </div>
+            <button
+              type="button"
+              disabled={cart.length === 0}
+              onClick={handleCheckout}
+              className="w-full mt-2 py-2.5 px-4 rounded-xl bg-[#10B981] hover:bg-[#16B381] disabled:opacity-40 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>{t('dashboard.proceedCheckout')}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer, MessageCircle, Copy, Store } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { formatBdPhoneForWhatsApp } from '../utils/bakiRisk';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function CashMemoModal({
   isOpen,
@@ -11,6 +12,7 @@ export default function CashMemoModal({
   onClose,
   onCopied,
 }) {
+  const { t } = useLanguage();
   if (!isOpen || !transaction) return null;
 
   const shopName = shopInfo?.name || 'My Dokan';
@@ -64,13 +66,13 @@ export default function CashMemoModal({
       ? Number(transaction.dueAmount)
       : Math.max(0, totalBill - paidAmt);
 
-  let stampText = 'PAID';
+  let stampText = t('memo.stampPaid');
   let stampClasses = 'border-emerald-600 text-emerald-700 bg-emerald-50';
   if (dueAmt > 0 && paidAmt > 0) {
-    stampText = 'PARTIAL DUE';
+    stampText = t('memo.stampPartial');
     stampClasses = 'border-amber-600 text-amber-700 bg-amber-50';
   } else if (dueAmt > 0 && paidAmt === 0) {
-    stampText = 'BAKI / DUE';
+    stampText = t('memo.stampDue');
     stampClasses = 'border-rose-600 text-rose-700 bg-rose-50';
   }
 
@@ -111,7 +113,7 @@ export default function CashMemoModal({
   const handleCopyText = async () => {
     try {
       await navigator.clipboard.writeText(buildPlainTextMemo());
-      onCopied?.('Cash memo copied to clipboard!');
+      onCopied?.(t('memo.copiedToast'));
     } catch {
       onCopied?.('Could not copy memo text.');
     }
@@ -123,7 +125,7 @@ export default function CashMemoModal({
         {/* Top Modal Controls (hidden on print) */}
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70 print:hidden">
           <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-            Digital Cash Memo
+            {t('memo.title')}
           </span>
           <button
             type="button"
@@ -148,7 +150,7 @@ export default function CashMemoModal({
               <p className="text-xs text-slate-500 mt-0.5">{shopPhone}</p>
             )}
             <div className="mt-2 flex items-center justify-center gap-2 text-[11px] text-slate-500 font-mono">
-              <span>MEMO #{memoId}</span>
+              <span>{t('memo.memoNo', { id: memoId })}</span>
               <span>•</span>
               <span>{dateTime}</span>
             </div>
@@ -158,7 +160,7 @@ export default function CashMemoModal({
           <div className="flex items-center justify-between gap-2 text-xs">
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Customer
+                {t('memo.customer')}
               </div>
               <div className="font-bold text-slate-800">{customerName}</div>
             </div>
@@ -174,9 +176,9 @@ export default function CashMemoModal({
             <table className="w-full text-xs">
               <thead>
                 <tr className="text-[10px] font-bold uppercase text-slate-400 border-b border-slate-100">
-                  <th className="pb-1.5 text-left">Item</th>
-                  <th className="pb-1.5 text-center">Qty</th>
-                  <th className="pb-1.5 text-right">Total (৳)</th>
+                  <th className="pb-1.5 text-left">{t('memo.colItem')}</th>
+                  <th className="pb-1.5 text-center">{t('memo.colQty')}</th>
+                  <th className="pb-1.5 text-right">{t('memo.colTotal')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -196,15 +198,15 @@ export default function CashMemoModal({
           {/* Payment Summary */}
           <div className="space-y-1.5 text-xs">
             <div className="flex items-center justify-between text-slate-600">
-              <span>Total Bill</span>
+              <span>{t('memo.totalBill')}</span>
               <span className="font-bold text-slate-900 text-sm">{formatTaka(totalBill)}</span>
             </div>
             <div className="flex items-center justify-between text-slate-600">
-              <span>Paid ({transaction.paymentMethod || 'Cash'})</span>
+              <span>{t('memo.paid', { method: transaction.paymentMethod || 'Cash' })}</span>
               <span className="font-semibold text-emerald-700">{formatTaka(paidAmt)}</span>
             </div>
             <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-              <span className="font-semibold text-slate-700">Remaining Baki / Due</span>
+              <span className="font-semibold text-slate-700">{t('memo.remainingDue')}</span>
               <span className={`font-extrabold ${dueAmt > 0 ? 'text-rose-600' : 'text-slate-600'}`}>
                 {formatTaka(dueAmt)}
               </span>
@@ -214,7 +216,7 @@ export default function CashMemoModal({
           {/* Footer */}
           <div className="pt-3 border-t border-dashed border-slate-300 text-center">
             <p className="text-[11px] font-semibold text-slate-400">
-              Powered by Dokan Helper
+              {t('memo.poweredBy')}
             </p>
           </div>
         </div>
@@ -227,23 +229,23 @@ export default function CashMemoModal({
             className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold transition"
           >
             <Printer className="w-3.5 h-3.5" />
-            <span>Print / PDF</span>
+            <span>{t('memo.printPdf')}</span>
           </button>
           <button
             type="button"
             onClick={handleShareWhatsApp}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white text-xs font-bold shadow-xs transition"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            <span>WhatsApp</span>
+            <span>{t('memo.whatsapp')}</span>
           </button>
           <button
             type="button"
             onClick={handleCopyText}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#054437] hover:bg-[#064E3B] text-white text-xs font-bold transition"
           >
             <Copy className="w-3.5 h-3.5" />
-            <span>Copy Text</span>
+            <span>{t('memo.copyText')}</span>
           </button>
         </div>
       </div>

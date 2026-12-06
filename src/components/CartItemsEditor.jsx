@@ -2,6 +2,7 @@ import React from 'react';
 import { Plus, X, AlertCircle } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { isValidBdPhone } from '../utils/bakiRisk';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function CartItemsEditor({
   type = 'sale',
@@ -25,6 +26,7 @@ export default function CartItemsEditor({
   showItems = true,
   inventoryList = [],
 }) {
+  const { t } = useLanguage();
   const normalizedType = String(type || 'sale').trim().toLowerCase();
   const isRestock = normalizedType === 'restock';
   const isExpense = normalizedType === 'expense';
@@ -356,12 +358,12 @@ export default function CartItemsEditor({
         <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2.5 text-xs">
           <div className="grid grid-cols-3 gap-2">
             <div className="bg-white p-2 rounded-xl border border-slate-200/70">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Total Bill</div>
+              <div className="text-[10px] font-bold text-slate-400 uppercase">{t('hitl.totalBill')}</div>
               <div className="text-sm font-extrabold text-slate-900 mt-0.5">{formatTaka(safeTotal)}</div>
             </div>
 
             <div className="bg-white p-2 rounded-xl border border-emerald-200">
-              <label className="text-[10px] font-bold text-emerald-700 uppercase block">Paid Now (৳)</label>
+              <label className="text-[10px] font-bold text-emerald-700 uppercase block">{t('hitl.paidNow')}</label>
               <input
                 type="number"
                 min="0"
@@ -374,7 +376,7 @@ export default function CartItemsEditor({
             </div>
 
             <div className={`p-2 rounded-xl border ${dueAmount > 0 ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200/70'}`}>
-              <div className="text-[10px] font-bold text-amber-800 uppercase">Remaining Baki</div>
+              <div className="text-[10px] font-bold text-amber-800 uppercase">{t('hitl.remainingDue')}</div>
               <div className={`text-sm font-extrabold mt-0.5 ${dueAmount > 0 ? 'text-amber-800' : 'text-slate-400'}`}>
                 {formatTaka(dueAmount)}
               </div>
@@ -384,7 +386,7 @@ export default function CartItemsEditor({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {dueAmount === 0 && (
               <div>
-                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Paid Via</label>
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">{t('hitl.paidVia')}</label>
                 <select
                   disabled={disabled}
                   value={paymentMethod === 'Split' || paymentMethod === 'Baki' || paymentMethod === 'Baki / Credit' ? 'Cash' : paymentMethod}
@@ -400,13 +402,13 @@ export default function CartItemsEditor({
 
             <div>
               <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
-                Customer Name {dueAmount > 0 && <span className="text-rose-600">*</span>}
+                {t('hitl.customerNameReq')} {dueAmount > 0 && <span className="text-rose-600">*</span>}
               </label>
               <input
                 type="text"
                 disabled={disabled}
                 required={dueAmount > 0}
-                placeholder={dueAmount > 0 ? 'Required for Baki...' : 'Walk-in Customer'}
+                placeholder={dueAmount > 0 ? t('hitl.customerNamePhReq') : t('hitl.customerNamePhOpt')}
                 value={customerName}
                 onChange={(e) => onCustomerNameChange(e.target.value)}
                 className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
@@ -418,13 +420,13 @@ export default function CartItemsEditor({
             {dueAmount > 0 && (
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
-                  WhatsApp Number <span className="text-rose-600">*</span>
+                  {t('hitl.whatsappReq')} <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="tel"
                   disabled={disabled}
                   required
-                  placeholder="01XXXXXXXXX"
+                  placeholder={t('hitl.whatsappPh')}
                   value={customerPhone}
                   onChange={(e) => onCustomerPhoneChange && onCustomerPhoneChange(e.target.value)}
                   className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
@@ -439,7 +441,7 @@ export default function CartItemsEditor({
             <div className="flex items-center gap-1.5 text-[11px] text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-xl">
               <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
               <span>
-                Please enter Customer Name and a valid WhatsApp number (01XXXXXXXXX) to record {formatTaka(dueAmount)} Baki.
+                {t('hitl.bakiValidationWarn', { amount: formatTaka(dueAmount) })}
               </span>
             </div>
           )}

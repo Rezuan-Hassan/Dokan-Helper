@@ -21,6 +21,7 @@ import {
   Legend
 } from 'recharts';
 import { formatTaka, exportToCsvWithBom } from '../services/dokanApi';
+import { useLanguage } from '../i18n/LanguageContext';
 
 function CustomTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
@@ -43,6 +44,7 @@ function CustomTooltip({ active, payload, label }) {
 }
 
 export default function RevenueView({ state }) {
+  const { t } = useLanguage();
   const [timeframe, setTimeframe] = useState('7d'); // 'today' | '7d' | 'month' | 'all'
   const [chartType, setChartType] = useState('area');
 
@@ -212,23 +214,42 @@ export default function RevenueView({ state }) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Timeframe Filter Bar + Export CSV */}
-      <div className="glass-panel rounded-3xl p-4 sm:p-5 shadow-glass flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl text-xs font-semibold w-full sm:w-auto overflow-x-auto">
+    <div className="space-y-5">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            {t('revenue.title')}
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">{t('revenue.subtitle')}</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExportRevenueCsv}
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white text-xs font-bold shadow-xs transition"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>{t('transactions.exportCsv')}</span>
+        </button>
+      </div>
+
+      {/* Timeframe Filter Bar */}
+      <div className="bg-white rounded-2xl border border-[#E8EFEC] p-3 shadow-glass flex items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 bg-[#F4F7F6] p-1 rounded-xl text-xs font-semibold w-full sm:w-auto overflow-x-auto">
           {[
-            { id: 'today', label: 'Today' },
-            { id: '7d', label: '7 Days' },
-            { id: 'month', label: 'This Month' },
-            { id: 'all', label: 'All Time' },
+            { id: 'today', label: t('revenue.rangeToday') },
+            { id: '7d', label: t('revenue.range7d') },
+            { id: 'month', label: t('revenue.range30d') },
+            { id: 'all', label: t('revenue.rangeAll') },
           ].map(tab => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setTimeframe(tab.id)}
-              className={`px-3.5 py-1.5 rounded-xl whitespace-nowrap transition ${
+              className={`px-3.5 py-1.5 rounded-lg whitespace-nowrap transition ${
                 timeframe === tab.id
-                  ? 'bg-white text-brand-700 shadow-xs font-bold'
+                  ? 'bg-white text-[#054437] shadow-xs font-bold'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
@@ -236,95 +257,79 @@ export default function RevenueView({ state }) {
             </button>
           ))}
         </div>
-
-        <button
-          type="button"
-          onClick={handleExportRevenueCsv}
-          className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-xs transition"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Export Revenue CSV</span>
-        </button>
       </div>
 
       {/* 4 Live KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="glass-card rounded-3xl p-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Gross Revenue</span>
-            <div className="w-8 h-8 rounded-xl bg-brand-50 text-brand-600 border border-brand-200/80 flex items-center justify-center">
+            <span className="text-xs font-semibold text-slate-500">{t('revenue.totalRevenue')}</span>
+            <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-extrabold text-slate-900 mt-2">{formatTaka(metrics.grossRevenue)}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Completed cash &amp; credit sales</div>
         </div>
 
-        <div className="glass-card rounded-3xl p-5">
+        <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Collected Cash / Digital</span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200/80 flex items-center justify-center">
+            <span className="text-xs font-semibold text-slate-500">{t('revenue.grossProfit')}</span>
+            <div className="w-9 h-9 rounded-full bg-sky-100 text-sky-600 flex items-center justify-center">
               <DollarSign className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-extrabold text-brand-700 mt-2">{formatTaka(metrics.collectedMoney)}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Cash, bKash, Nagad &amp; Baki collected</div>
+          <div className="text-2xl font-extrabold text-[#059669] mt-2">{formatTaka(metrics.collectedMoney)}</div>
         </div>
 
-        <div className="glass-card rounded-3xl p-5">
+        <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Costs &amp; Expenses</span>
-            <div className="w-8 h-8 rounded-xl bg-coral-50 text-coral-600 border border-coral-200/80 flex items-center justify-center">
+            <span className="text-xs font-semibold text-slate-500">{t('revenue.totalExpenses')}</span>
+            <div className="w-9 h-9 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
               <TrendingDown className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-extrabold text-coral-600 mt-2">{formatTaka(metrics.totalCosts)}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Operating expenses &amp; stock restocks</div>
+          <div className="text-2xl font-extrabold text-rose-600 mt-2">{formatTaka(metrics.totalCosts)}</div>
         </div>
 
-        <div className="glass-card rounded-3xl p-5">
+        <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Net Profit &amp; Margin</span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex items-center justify-center">
+            <span className="text-xs font-semibold text-slate-500">{t('revenue.netProfit')}</span>
+            <div className="w-9 h-9 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center">
               <Wallet className="w-4 h-4" />
             </div>
           </div>
           <div className="flex items-baseline gap-2 mt-2">
-            <span className={`text-2xl font-extrabold ${metrics.netProfit >= 0 ? 'text-brand-700' : 'text-coral-600'}`}>
+            <span className={`text-2xl font-extrabold ${metrics.netProfit >= 0 ? 'text-[#059669]' : 'text-rose-600'}`}>
               {formatTaka(metrics.netProfit)}
             </span>
             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-              metrics.netProfit >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-coral-50 text-coral-700'
+              metrics.netProfit >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
             }`}>
-              {metrics.profitMargin}% margin
+              {metrics.profitMargin}%
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Gross revenue minus total costs</div>
         </div>
       </div>
 
       {/* Chart + Payment Method Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 glass-panel rounded-3xl p-5 lg:p-6 shadow-glass">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass">
           <div className="flex items-center justify-between gap-3 mb-4">
-            <div>
-              <h3 className="font-bold text-slate-800 text-sm">Revenue vs. Costs Trend</h3>
-              <p className="text-xs text-slate-400">Grouped by transaction date</p>
-            </div>
-            <div className="flex items-center bg-slate-100/90 p-1 rounded-xl text-xs font-medium">
+            <h3 className="font-bold text-slate-900 text-sm">{t('revenue.trendTitle')}</h3>
+            <div className="flex items-center bg-[#F4F7F6] p-1 rounded-xl text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setChartType('area')}
-                className={`px-2.5 py-0.5 rounded-lg transition ${chartType === 'area' ? 'bg-white text-slate-800 shadow-xs font-semibold' : 'text-slate-500'}`}
+                className={`px-2.5 py-0.5 rounded-lg transition ${chartType === 'area' ? 'bg-[#10B981] text-white shadow-xs font-semibold' : 'text-slate-500'}`}
               >
-                Area
+                {t('dashboard.chartArea')}
               </button>
               <button
                 type="button"
                 onClick={() => setChartType('bar')}
-                className={`px-2.5 py-0.5 rounded-lg transition ${chartType === 'bar' ? 'bg-white text-slate-800 shadow-xs font-semibold' : 'text-slate-500'}`}
+                className={`px-2.5 py-0.5 rounded-lg transition ${chartType === 'bar' ? 'bg-[#10B981] text-white shadow-xs font-semibold' : 'text-slate-500'}`}
               >
-                Bar
+                {t('dashboard.chartBar')}
               </button>
             </div>
           </div>
@@ -332,7 +337,7 @@ export default function RevenueView({ state }) {
           {trendData.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center text-center text-slate-400">
               <BarChart3 className="w-8 h-8 mb-2 opacity-40" />
-              <p className="text-xs font-medium">No revenue or cost records for this timeframe</p>
+              <p className="text-xs font-medium">{t('revenue.noData')}</p>
             </div>
           ) : (
             <div className="w-full h-64">
@@ -373,26 +378,26 @@ export default function RevenueView({ state }) {
         </div>
 
         {/* Payment Method Breakdown */}
-        <div className="glass-panel rounded-3xl p-5 shadow-glass space-y-4">
+        <div className="bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass space-y-4">
           <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-brand-600" />
-            <h3 className="font-bold text-slate-800 text-sm">Payment Breakdown</h3>
+            <CreditCard className="w-4 h-4 text-[#10B981]" />
+            <h3 className="font-bold text-slate-900 text-sm">{t('revenue.paymentSplit')}</h3>
           </div>
 
           <div className="space-y-3">
             {paymentBreakdown.map((pm) => (
-              <div key={pm.method} className="p-3 rounded-2xl bg-white border border-slate-100 space-y-1.5">
+              <div key={pm.method} className="p-3 rounded-xl bg-[#F8FAF9] border border-[#E8EFEC] space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700">{pm.method}</span>
                   <span className="font-extrabold text-slate-900">{formatTaka(pm.amount)}</span>
                 </div>
-                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div className="w-full h-1.5 bg-slate-200/70 rounded-full overflow-hidden">
                   <div
                     className={`h-full rounded-full ${pm.barClass} transition-all duration-300`}
                     style={{ width: `${pm.pct}%` }}
                   />
                 </div>
-                <div className="text-[10px] text-slate-400 text-right">{pm.pct}% of sales volume</div>
+                <div className="text-[10px] text-slate-400 text-right">{pm.pct}%</div>
               </div>
             ))}
           </div>
@@ -400,29 +405,26 @@ export default function RevenueView({ state }) {
       </div>
 
       {/* Top Revenue Items Table */}
-      <div className="glass-panel rounded-3xl p-5 lg:p-6 shadow-glass space-y-3">
+      <div className="bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass space-y-3">
         <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-bold text-slate-800 text-sm">Top Revenue Items</h3>
-            <p className="text-xs text-slate-400">Ranked by total sales revenue in the selected timeframe</p>
-          </div>
+          <h3 className="font-bold text-slate-900 text-sm">{t('revenue.topSelling')}</h3>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200/70 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                <th className="py-2.5 px-3">#</th>
-                <th className="py-2.5 px-3">Item Name</th>
-                <th className="py-2.5 px-3">Units Sold</th>
-                <th className="py-2.5 px-3 text-right">Total Revenue (৳)</th>
+                <th className="py-2.5 px-3">{t('revenue.colRank')}</th>
+                <th className="py-2.5 px-3">{t('revenue.colProduct')}</th>
+                <th className="py-2.5 px-3">{t('revenue.colUnits')}</th>
+                <th className="py-2.5 px-3 text-right">{t('revenue.colRevenue')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {topItems.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-10 text-center text-xs text-slate-400">
-                    No sales items recorded yet for this timeframe
+                    {t('revenue.noData')}
                   </td>
                 </tr>
               ) : (

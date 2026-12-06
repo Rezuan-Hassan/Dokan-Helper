@@ -17,12 +17,13 @@ import {
 } from 'lucide-react';
 import { compressImageFile } from '../utils/imageCompress';
 import { scanBulkDocument } from '../services/dokanApi';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const MODE_OPTIONS = [
-  { id: 'auto', label: 'Auto Detect', icon: Sparkles, desc: 'AI detects khata, memo, or sales sheet' },
-  { id: 'baki_khata', label: 'Old Baki Khata', icon: Users, desc: 'Customer names & due amounts' },
-  { id: 'wholesale_memo', label: 'Wholesale Memo', icon: Package, desc: 'Supplier stock items & buy prices' },
-  { id: 'sales_sheet', label: 'Sales Sheet', icon: ShoppingBag, desc: 'Daily sales & baki entries' },
+  { id: 'auto', labelKey: 'bulk.modeAuto', icon: Sparkles, descKey: 'bulk.modeAutoDesc' },
+  { id: 'baki_khata', labelKey: 'bulk.modeDue', icon: Users, descKey: 'bulk.modeDueDesc' },
+  { id: 'wholesale_memo', labelKey: 'bulk.modeMemo', icon: Package, descKey: 'bulk.modeMemoDesc' },
+  { id: 'sales_sheet', labelKey: 'bulk.modeSales', icon: ShoppingBag, descKey: 'bulk.modeSalesDesc' },
 ];
 
 function createEmptyRow(mode) {
@@ -72,6 +73,7 @@ export default function BulkPhotoImporter({
   onClose,
   onApproveImport,
 }) {
+  const { t } = useLanguage();
   const [step, setStep] = useState('upload'); // 'upload' | 'scanning' | 'review'
   const [scanMode, setScanMode] = useState(initialMode || 'auto');
   const [detectedMode, setDetectedMode] = useState('wholesale_memo');
@@ -234,10 +236,10 @@ export default function BulkPhotoImporter({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                Bulk Photo Importer
+                {t('bulk.title')}
               </h2>
               <p className="text-xs text-slate-500">
-                Scan Old Baki Khata, Wholesale Memo, or Daily Sales Sheet with Gemini Flash-Lite
+                {t('bulk.subtitle')}
               </p>
             </div>
           </div>
@@ -264,7 +266,7 @@ export default function BulkPhotoImporter({
             <div className="space-y-5">
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-                  1. Document Type
+                  {t('bulk.step1Label')}
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {MODE_OPTIONS.map((opt) => {
@@ -284,10 +286,10 @@ export default function BulkPhotoImporter({
                         <div className="flex items-center gap-2 mb-1">
                           <Icon className={`w-4 h-4 ${active ? 'text-emerald-600' : 'text-slate-500'}`} />
                           <span className={`text-xs font-bold ${active ? 'text-emerald-900' : 'text-slate-800'}`}>
-                            {opt.label}
+                            {t(opt.labelKey)}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 leading-snug">{opt.desc}</p>
+                        <p className="text-[11px] text-slate-500 leading-snug">{t(opt.descKey)}</p>
                       </button>
                     );
                   })}
@@ -296,7 +298,7 @@ export default function BulkPhotoImporter({
 
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-                  2. Upload Photo or Take Camera Shot
+                  {t('bulk.step2Label')}
                 </label>
                 <div
                   onDragOver={(e) => {
@@ -735,9 +737,10 @@ export default function BulkPhotoImporter({
         {step === 'review' && (
           <div className="px-5 py-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs sm:text-sm text-slate-600">
-              <span className="font-bold text-slate-900">{selectedRows.length}</span> row
-              {selectedRows.length === 1 ? '' : 's'} selected · Total:{' '}
-              <span className="font-bold text-emerald-700">৳{Math.round(totalTaka).toLocaleString()}</span>
+              {t('bulk.selectedSummary', {
+                count: selectedRows.length,
+                total: `৳${Math.round(totalTaka).toLocaleString()}`,
+              })}
             </div>
             <div className="flex items-center gap-2.5">
               <button
@@ -746,23 +749,23 @@ export default function BulkPhotoImporter({
                 disabled={isImporting}
                 className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-100 transition"
               >
-                Cancel
+                {t('bulk.cancel')}
               </button>
               <button
                 type="button"
                 onClick={handleApprove}
                 disabled={selectedRows.length === 0 || isImporting}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition"
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#10B981] hover:bg-[#16B381] disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition"
               >
                 {isImporting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Importing...
+                    {t('bulk.importing')}
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    Approve & Import Selected
+                    {t('bulk.approveImport')}
                   </>
                 )}
               </button>

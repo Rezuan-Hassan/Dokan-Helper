@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
+import { useLanguage } from '../i18n/LanguageContext';
 import CartItemsEditor from './CartItemsEditor';
 
 export default function HitlConfirmationModal({ 
@@ -27,6 +28,7 @@ export default function HitlConfirmationModal({
   bakiList = [],
   transactions = []
 }) {
+  const { t } = useLanguage();
   if (!isOpen || !parsedResult) return null;
 
   const [formData, setFormData] = useState({
@@ -177,11 +179,11 @@ export default function HitlConfirmationModal({
       !isValidBdPhone(formData.customerPhone));
 
   const typeConfig = [
-    { id: 'sale', label: 'Sale (বিক্রি)', icon: TrendingUp, color: 'brand' },
-    { id: 'expense', label: 'Expense (খরচ)', icon: TrendingDown, color: 'coral' },
-    { id: 'baki_add', label: 'Add Baki (বাকি দেওয়া)', icon: BookOpen, color: 'amber' },
-    { id: 'baki_payment', label: 'Baki Paid (বাকি পরিশোধ)', icon: CheckCheck, color: 'emerald' },
-    { id: 'restock', label: 'Restock (পণ্য ক্রয়)', icon: PlusCircle, color: 'blue' },
+    { id: 'sale', label: t('hitl.typeSale'), icon: TrendingUp, color: 'brand' },
+    { id: 'expense', label: t('hitl.typeExpense'), icon: TrendingDown, color: 'coral' },
+    { id: 'baki_add', label: t('hitl.typeDueAdd'), icon: BookOpen, color: 'amber' },
+    { id: 'baki_payment', label: t('hitl.typeDuePaid'), icon: CheckCheck, color: 'emerald' },
+    { id: 'restock', label: t('hitl.typeRestock'), icon: PlusCircle, color: 'blue' },
   ];
 
   return (
@@ -375,18 +377,18 @@ export default function HitlConfirmationModal({
               onClick={onClose}
               className="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-800 transition"
             >
-              Cancel
+              {t('hitl.cancel')}
             </button>
             <button
               type="submit"
               disabled={missingRequiredBakiInfo}
-              className="px-5 py-2 rounded-xl text-xs font-bold bg-brand-500 hover:bg-brand-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white shadow-sm shadow-brand-500/25 flex items-center gap-1.5 transition active:scale-95"
+              className="px-5 py-2 rounded-xl text-xs font-bold bg-[#10B981] hover:bg-[#16B381] disabled:bg-slate-300 disabled:cursor-not-allowed text-white shadow-xs flex items-center gap-1.5 transition active:scale-95"
             >
               <CheckCircle className="w-3.5 h-3.5" />
               <span>
                 {formData.type === 'restock'
-                  ? 'Confirm & Add to Inventory'
-                  : `Confirm & Save (${formatTaka(formData.amount)})`}
+                  ? t('hitl.confirmRestock')
+                  : t('hitl.confirmSave', { amount: formatTaka(formData.amount) })}
               </span>
             </button>
           </div>

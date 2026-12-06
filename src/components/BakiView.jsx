@@ -20,8 +20,10 @@ import {
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, buildBakiWhatsAppUrl, isValidBdPhone } from '../utils/bakiRisk';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
+  const { t } = useLanguage();
   const [editingPhoneId, setEditingPhoneId] = useState(null);
   const [phoneDraft, setPhoneDraft] = useState('');
   const [savingPhone, setSavingPhone] = useState(false);
@@ -77,85 +79,83 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Baki Summary Header */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="glass-card rounded-3xl p-5 border-amber-200/60 bg-gradient-to-br from-amber-50/40 to-white">
-          <div className="text-xs font-bold text-amber-800 uppercase tracking-wider">
-            Total Outstanding Baki (বাকি)
-          </div>
-          <div className="text-2xl font-extrabold text-amber-900 mt-1">
-            {formatTaka(totalOutstanding)}
-          </div>
-          <div className="text-[11px] text-amber-700 mt-1">
-            Across {state.customersBaki.filter(c => c.totalDue > 0).length} customers
-          </div>
+    <div className="space-y-5">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            {t('dues.title')}
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">{t('dues.subtitle')}</p>
         </div>
-
-        <div className="glass-card rounded-3xl p-5">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-            Average Due per Customer
-          </div>
-          <div className="text-2xl font-extrabold text-slate-800 mt-1">
-            {formatTaka(totalOutstanding / (state.customersBaki.filter(c => c.totalDue > 0).length || 1))}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            Normal retail repayment cycle ~7 days
-          </div>
-        </div>
-
-        <div className="glass-card rounded-3xl p-5 flex flex-col justify-between">
-          <div>
-            <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Quick Action
-            </div>
-            <div className="text-sm font-semibold text-slate-700 mt-1">
-              Add Customer Due or Send SMS
-            </div>
-          </div>
-          <div className="mt-3 flex flex-col sm:flex-row gap-2">
-            {onOpenBulkImporter && (
-              <button
-                onClick={() => onOpenBulkImporter('baki_khata')}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs transition active:scale-95"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                Import Baki Khata
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenBulkImporter && (
             <button
-              onClick={() => setIsAddModalOpen(true)}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-md shadow-amber-500/25 transition active:scale-95"
+              onClick={() => onOpenBulkImporter('baki_khata')}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs transition"
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              + Record New Baki Entry
+              <Camera className="w-3.5 h-3.5" />
+              <span>{t('dues.importKhata')}</span>
             </button>
+          )}
+          <button
+            onClick={() => setIsAddModalOpen(true)}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white font-bold text-xs shadow-xs transition"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>{t('dues.recordDueBtn')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Top Summary Strip (Matched to Reference Screenshot 3) */}
+      <div className="bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass grid grid-cols-2 lg:grid-cols-4 gap-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+        <div className="sm:pr-4">
+          <div className="text-xs font-semibold text-slate-500">{t('dues.totalOutstanding')}</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">{formatTaka(totalOutstanding)}</div>
+        </div>
+        <div className="pt-3 sm:pt-0 sm:px-4">
+          <div className="text-xs font-semibold text-slate-500">{t('dues.pendingAccounts')}</div>
+          <div className="text-2xl font-extrabold text-amber-700 mt-1">
+            {state.customersBaki.filter(c => c.totalDue > 0).length}
+          </div>
+        </div>
+        <div className="pt-3 lg:pt-0 sm:px-4">
+          <div className="text-xs font-semibold text-slate-500">{t('dues.highRiskCount')}</div>
+          <div className="text-2xl font-extrabold text-rose-600 mt-1">
+            {state.customersBaki.filter(c => c.totalDue > 0 && calculateCustomerRisk(c, state.transactions || []).level === 'High Risk').length}
+          </div>
+        </div>
+        <div className="pt-3 lg:pt-0 sm:pl-4">
+          <div className="text-xs font-semibold text-slate-500">{t('dues.clearedCount')}</div>
+          <div className="text-2xl font-extrabold text-[#10B981] mt-1">
+            {state.customersBaki.filter(c => c.totalDue === 0).length}
           </div>
         </div>
       </div>
 
       {/* Filter and List Container */}
-      <div className="glass-panel rounded-3xl p-5 shadow-glass space-y-4">
+      <div className="bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass space-y-4">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="relative w-full sm:w-80">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search customer name or phone..."
+              placeholder={t('dues.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-white border border-slate-200 focus:outline-none focus:border-amber-500"
+              className="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-[#F8FAF9] border border-[#E2EBE7] focus:bg-white focus:outline-none focus:border-[#10B981]"
             />
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+          <div className="flex items-center gap-1 bg-[#F4F7F6] p-1 rounded-xl text-xs font-semibold">
             <button
               onClick={() => setFilter('unpaid')}
               className={`px-3 py-1 rounded-lg transition ${
-                filter === 'unpaid' ? 'bg-white text-amber-900 shadow-xs' : 'text-slate-500'
+                filter === 'unpaid' ? 'bg-white text-[#054437] shadow-xs' : 'text-slate-500'
               }`}
             >
-              Unpaid Dues ({state.customersBaki.filter(c => c.totalDue > 0).length})
+              {t('dues.filterUnpaid', { count: state.customersBaki.filter(c => c.totalDue > 0).length })}
             </button>
             <button
               onClick={() => setFilter('all')}
@@ -163,15 +163,15 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 filter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
               }`}
             >
-              All Customers ({state.customersBaki.length})
+              {t('dues.filterAll', { count: state.customersBaki.length })}
             </button>
             <button
               onClick={() => setFilter('paid')}
               className={`px-3 py-1 rounded-lg transition ${
-                filter === 'paid' ? 'bg-white text-brand-900 shadow-xs' : 'text-slate-500'
+                filter === 'paid' ? 'bg-white text-[#059669] shadow-xs' : 'text-slate-500'
               }`}
             >
-              Cleared / Paid
+              {t('dues.filterPaid')}
             </button>
           </div>
         </div>
@@ -179,8 +179,8 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
         {/* Customer Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
           {filteredCustomers.length === 0 ? (
-            <div className="col-span-full py-10 text-center text-xs text-slate-400">
-              No Baki records yet — record a customer due via voice or click &quot;+ Record New Baki Entry&quot;
+            <div className="col-span-full py-12 text-center text-xs text-slate-400">
+              {t('dues.empty')}
             </div>
           ) : (
             filteredCustomers.map(cust => {
@@ -209,8 +209,8 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-bold text-slate-800 text-sm">{cust.customerName}</span>
                       {isCleared ? (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-100 text-brand-700 flex items-center gap-1">
-                          <CheckCircle className="w-3 h-3" /> Fully Cleared
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 flex items-center gap-1">
+                          <CheckCircle className="w-3 h-3" /> {t('dues.clearedBadge')}
                         </span>
                       ) : (
                         <span
@@ -224,7 +224,11 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                           ) : (
                             <ShieldCheck className="w-3 h-3" />
                           )}
-                          {risk.label}
+                          {risk.level === 'High Risk'
+                            ? t('dues.riskHigh')
+                            : risk.level === 'Slow Payer'
+                            ? t('dues.riskSlow')
+                            : t('dues.riskSafe')}
                         </span>
                       )}
                     </div>
@@ -275,7 +279,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                       ) : (
                         <>
                           <span className={cust.phone ? 'text-slate-600 font-medium' : 'text-slate-400 italic'}>
-                            {cust.phone || 'No phone saved'}
+                            {cust.phone || t('dues.noPhoneSaved')}
                           </span>
                           {onUpdatePhone && (
                             <button
@@ -284,7 +288,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                                 setEditingPhoneId(cust.id);
                                 setPhoneDraft(cust.phone || '');
                               }}
-                              title="Edit phone number"
+                              title={t('dues.editPhone')}
                               className="p-1 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition"
                             >
                               <Pencil className="w-3 h-3" />
@@ -302,8 +306,8 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                   </div>
 
                   <div className="text-right shrink-0">
-                    <div className="text-xs text-slate-400 font-semibold">Total Due</div>
-                    <div className={`text-lg font-extrabold ${isCleared ? 'text-brand-600' : 'text-amber-800'}`}>
+                    <div className="text-xs text-slate-400 font-semibold">{t('dues.totalDueLabel')}</div>
+                    <div className={`text-lg font-extrabold ${isCleared ? 'text-[#10B981]' : 'text-amber-800'}`}>
                       {formatTaka(cust.totalDue)}
                     </div>
                   </div>
@@ -313,7 +317,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 {waPromptId === cust.id && !isCleared && (
                   <div className="mt-3 p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-2">
                     <div className="text-[11px] font-semibold text-emerald-900">
-                      Add phone for 1-click WhatsApp, or open WhatsApp to pick a contact:
+                      {t('dues.addPhonePrompt')}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <input
@@ -340,7 +344,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                           }}
                           className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold transition"
                         >
-                          Save & Open WhatsApp
+                          {t('dues.saveAndOpenWa')}
                         </button>
                       )}
                       <button
@@ -352,7 +356,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                         }}
                         className="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-[11px] font-semibold transition"
                       >
-                        Pick in WhatsApp
+                        {t('dues.pickInWa')}
                       </button>
                       <button
                         type="button"
@@ -398,7 +402,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                           title="Send 1-click Bangla Baki reminder on WhatsApp"
                         >
                           <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Remind on WhatsApp</span>
+                          <span>{t('dues.remindWhatsapp')}</span>
                         </button>
                         <button
                           type="button"
@@ -406,15 +410,15 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                           className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition flex items-center gap-1"
                         >
                           <Send className="w-3 h-3 text-slate-500" />
-                          <span>SMS</span>
+                          <span>{t('dues.smsBtn')}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => onMarkPaid(cust.id)}
-                          className="px-3.5 py-1.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-[11px] font-bold shadow-sm shadow-brand-500/25 transition flex items-center gap-1 active:scale-95"
+                          className="px-3.5 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white text-[11px] font-bold shadow-xs transition flex items-center gap-1 active:scale-95"
                         >
                           <CheckCircle className="w-3 h-3" />
-                          <span>Mark Paid</span>
+                          <span>{t('dues.markPaid')}</span>
                         </button>
                       </>
                     )}
@@ -431,20 +435,20 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-md animate-fade-in">
           <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4">
-            <h3 className="font-bold text-slate-800 text-base">Record New Customer Baki (Due)</h3>
+            <h3 className="font-bold text-slate-900 text-base">{t('dues.modalTitle')}</h3>
             <p className="text-xs text-slate-500">
-              Directly add a new customer or add to an existing ledger
+              {t('dues.modalSubtitle')}
             </p>
 
             <form onSubmit={handleCreateBaki} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Customer Name <span className="text-rose-600">*</span>
+                  {t('dues.customerNameLabel')}
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Rahim Mia / Karim Store"
+                  placeholder={t('dues.customerNamePh')}
                   value={newBakiForm.customerName}
                   onChange={(e) => {
                     const cn = e.target.value;
@@ -457,54 +461,54 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                       phone: match?.phone ? match.phone : prev.phone,
                     }));
                   }}
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-amber-500"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-[#10B981]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  WhatsApp Number <span className="text-rose-600">*</span>
+                  {t('dues.whatsappLabel')}
                 </label>
                 <input
                   type="tel"
                   required
-                  placeholder="01XXXXXXXXX"
+                  placeholder={t('dues.whatsappPh')}
                   value={newBakiForm.phone}
                   onChange={(e) => setNewBakiForm({ ...newBakiForm, phone: e.target.value })}
                   className={`w-full px-3 py-2 text-xs border rounded-xl focus:outline-none ${
                     newBakiForm.phone && !isValidBdPhone(newBakiForm.phone)
                       ? 'border-rose-400 focus:border-rose-500 bg-rose-50/40'
-                      : 'border-slate-200 focus:border-amber-500'
+                      : 'border-slate-200 focus:border-[#10B981]'
                   }`}
                 />
                 {newBakiForm.phone && !isValidBdPhone(newBakiForm.phone) && (
                   <p className="text-[11px] text-rose-600 mt-1">
-                    Enter a valid BD WhatsApp number (01XXXXXXXXX).
+                    {t('dues.invalidPhone')}
                   </p>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Due Amount (৳)</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('dues.dueAmountLabel')}</label>
                 <input
                   type="number"
                   required
                   min="1"
-                  placeholder="e.g. 500"
+                  placeholder="500"
                   value={newBakiForm.amount}
                   onChange={(e) => setNewBakiForm({ ...newBakiForm, amount: e.target.value })}
-                  className="w-full px-3 py-2 text-xs font-bold text-slate-800 border rounded-xl"
+                  className="w-full px-3 py-2 text-xs font-bold text-slate-800 border border-slate-200 rounded-xl focus:outline-none focus:border-[#10B981]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Items / Memo Note</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">{t('dues.itemsNoteLabel')}</label>
                 <input
                   type="text"
-                  placeholder="e.g. Chal 5kg, Tel 1L"
+                  placeholder={t('dues.itemsNotePh')}
                   value={newBakiForm.itemsNote}
                   onChange={(e) => setNewBakiForm({ ...newBakiForm, itemsNote: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border rounded-xl"
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-[#10B981]"
                 />
               </div>
 
@@ -514,14 +518,14 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                   onClick={() => setIsAddModalOpen(false)}
                   className="px-3 py-2 text-xs font-semibold text-slate-500"
                 >
-                  Cancel
+                  {t('dues.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={!isManualBakiValid}
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition"
+                  className="px-4 py-2 bg-[#10B981] hover:bg-[#16B381] disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition"
                 >
-                  Save Baki Entry
+                  {t('dues.saveDueBtn')}
                 </button>
               </div>
             </form>

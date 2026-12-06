@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { sendAssistantChat, formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
+import { useLanguage } from '../i18n/LanguageContext';
 import CartItemsEditor from './CartItemsEditor';
 
 const MODELS = [
@@ -441,6 +442,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
 }
 
 export default function SmartAssistantChat({ user, state, onExecuteAction }) {
+  const { t } = useLanguage();
   const storageKey = user?.id ? `dokan_chats_${user.id}` : null;
 
   // Chat sessions scoped to user.id
@@ -800,7 +802,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
             className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-xs transition"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>New Chat</span>
+            <span>{t('assistant.newChat')}</span>
           </button>
           <button
             type="button"
@@ -816,7 +818,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
           {sessions.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 text-slate-400">
               <MessageSquare className="w-6 h-6 mb-2 opacity-40" />
-              <p className="text-xs font-medium">No chat history</p>
+              <p className="text-xs font-medium">{t('assistant.noHistory')}</p>
             </div>
           ) : (
             sessions.map((session) => {
@@ -927,23 +929,42 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>New Chat</span>
+            <span>{t('assistant.newChat')}</span>
           </button>
         </div>
 
-        {/* Main Chat Canvas */}
+        {/* Main Chat Canvas (Matched to Reference Screenshot 1) */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
           {messages.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center max-w-lg mx-auto space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-brand-50 border border-brand-200 text-brand-600 flex items-center justify-center shadow-xs">
-                <Sparkles className="w-6 h-6" />
+            <div className="h-full flex flex-col items-center justify-center text-center max-w-xl mx-auto space-y-4">
+              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#10B981] via-emerald-400 to-teal-200 text-white flex items-center justify-center shadow-[0_0_36px_rgba(16,185,129,0.35)]">
+                <Sparkles className="w-7 h-7" />
               </div>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-800 tracking-tight">
-                How can I help, {greetingName}?
-              </h2>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Using <span className="font-semibold text-slate-700">{activeModel.name}</span> synced with your live Supabase database ({state?.inventory?.length || 0} products, {state?.customersBaki?.length || 0} customers, {state?.transactions?.length || 0} transactions).
-              </p>
+              <div className="space-y-1">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+                  {t('assistant.greetingTitle')}
+                </h2>
+                <p className="text-sm text-slate-500">
+                  {t('assistant.greetingSub')}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                {[
+                  { label: t('assistant.chip1'), prompt: t('assistant.chip1Prompt') },
+                  { label: t('assistant.chip2'), prompt: t('assistant.chip2Prompt') },
+                  { label: t('assistant.chip3'), prompt: t('assistant.chip3Prompt') },
+                  { label: t('assistant.chip4'), prompt: t('assistant.chip4Prompt') },
+                ].map((chip, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleSendMessage(chip.prompt)}
+                    className="px-3.5 py-2 rounded-full bg-white hover:bg-emerald-50 border border-[#E2EBE7] hover:border-emerald-200 text-xs font-semibold text-slate-700 hover:text-[#059669] shadow-2xs transition"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="max-w-3xl mx-auto space-y-5">
@@ -1033,7 +1054,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                   handleSendMessage();
                 }
               }}
-              placeholder={`Ask ${activeModel.name} or tap mic to speak in Bangla/English...`}
+              placeholder={t('assistant.composerPh')}
               className="w-full resize-none bg-transparent text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none px-1"
             />
 
@@ -1080,9 +1101,9 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                   type="button"
                   disabled={!input.trim() || isSending}
                   onClick={() => handleSendMessage()}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:bg-slate-200 text-white disabled:text-slate-400 text-xs font-bold transition shadow-xs"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#16B381] disabled:bg-slate-200 text-white disabled:text-slate-400 text-xs font-bold transition shadow-xs"
                 >
-                  <span>Send</span>
+                  <span>{t('assistant.send')}</span>
                   <Send className="w-3.5 h-3.5" />
                 </button>
               </div>

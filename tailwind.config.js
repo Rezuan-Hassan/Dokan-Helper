@@ -7,12 +7,20 @@ export default {
   theme: {
     extend: {
       colors: {
+        forest: {
+          950: '#032E25',
+          900: '#054437',
+          800: '#064E3B',
+          700: '#0A5E4B',
+          600: '#0D745D',
+        },
+        canvas: '#F4F7F6',
         cream: {
-          50: '#FDFCF7',
-          100: '#FBF9F1',
-          200: '#F5F2E7',
-          300: '#ECE6D6',
-          400: '#DFD8C4',
+          50: '#F8FAF9',
+          100: '#F4F7F6',
+          200: '#E8EFEC',
+          300: '#D9E4DF',
+          400: '#C5D5CE',
         },
         brand: {
           50: '#ECFDF5',
@@ -21,8 +29,10 @@ export default {
           300: '#6EE7B7',
           400: '#34D399',
           500: '#10B981',
-          600: '#059669',
-          700: '#047857',
+          600: '#16B381',
+          700: '#059669',
+          800: '#047857',
+          900: '#054437',
         },
         coral: {
           50: '#FFF1F2',
@@ -42,11 +52,11 @@ export default {
         }
       },
       boxShadow: {
-        'glass': '0 8px 32px 0 rgba(31, 38, 135, 0.06)',
-        'glass-hover': '0 12px 40px 0 rgba(31, 38, 135, 0.1)',
-        'glass-sm': '0 4px 16px 0 rgba(31, 38, 135, 0.04)',
-        'glow-emerald': '0 0 24px rgba(16, 185, 129, 0.28)',
-        'glow-amber': '0 0 20px rgba(245, 158, 11, 0.25)',
+        'glass': '0 2px 12px -2px rgba(5, 68, 55, 0.05), 0 1px 4px -1px rgba(15, 23, 42, 0.04)',
+        'glass-hover': '0 8px 24px -4px rgba(5, 68, 55, 0.09), 0 2px 6px -1px rgba(15, 23, 42, 0.05)',
+        'glass-sm': '0 1px 4px 0 rgba(5, 68, 55, 0.04)',
+        'glow-emerald': '0 0 20px rgba(16, 185, 129, 0.28)',
+        'glow-amber': '0 0 18px rgba(245, 158, 11, 0.24)',
       },
       backdropBlur: {
         'xs': '2px',

@@ -1,92 +1,195 @@
-import React from 'react';
-import { Menu, LogOut, Calendar, Cloud, CloudOff } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Menu, Bell, Cloud, CloudOff, LogOut, Globe } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 
-export default function Header({ 
-  currentTab, 
-  setIsMobileOpen, 
-  onSignOut, 
+export default function Header({
+  setIsMobileOpen,
+  onSignOut,
   shopInfo,
-  syncStatus = 'synced'
+  syncStatus = 'synced',
+  inventory = [],
+  customers = [],
+  onNavigateTab,
 }) {
-  const tabTitles = {
-    'dashboard': 'Overview',
-    'ai-assistant': 'Command Center',
-    'inventory': 'Inventory',
-    'baki': 'Customer Dues (Baki)',
-    'transactions': 'Transactions Ledger',
-    'revenue': 'Revenue Analytics',
-    'docs': 'Technical Docs & Architecture',
-  };
+  const { lang, setLang, t } = useLanguage();
+  const [now, setNow] = useState(() => new Date());
+  const [alertsOpen, setAlertsOpen] = useState(false);
 
-  const title = tabTitles[currentTab] || 'Dokan Helper';
-  const shopName = shopInfo?.name || 'My Dokan';
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  const shopName = shopInfo?.name || t('appName');
+  const ownerName = shopInfo?.proprietor || t('header.storeManager');
   const isSynced = syncStatus === 'synced';
 
-  const dateStr = new Date().toLocaleDateString('en-GB', {
-    weekday: 'short',
+  const lowStockCount = inventory.filter((i) => i.stock <= i.lowStockThreshold).length;
+  const dueCount = customers.filter((c) => c.totalDue > 0).length;
+  const totalAlerts = lowStockCount + dueCount;
+
+  const locale = lang === 'bn' ? 'bn-BD' : 'en-US';
+  const dateStr = now.toLocaleDateString(locale, {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'short',
     day: 'numeric',
-    month: 'short'
+  });
+  const timeStr = now.toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
   });
 
   return (
-    <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-xl border-b border-slate-200/80 px-4 lg:px-8 py-3.5 flex items-center justify-between gap-4">
-      {/* Left: Mobile Toggle + Title */}
-      <div className="flex items-center gap-3">
+    <header className="sticky top-0 z-30 bg-[#054437] text-white border-b border-white/10 px-4 lg:px-7 py-3 flex items-center justify-between gap-3">
+      {/* Left: Mobile Menu + Greeting + Cloud Sync */}
+      <div className="flex items-center gap-3 min-w-0">
         <button
           onClick={() => setIsMobileOpen(true)}
-          className="lg:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition"
-          aria-label="Open menu"
+          className="lg:hidden p-2 rounded-xl text-emerald-100 hover:text-white hover:bg-white/10 transition"
+          aria-label={t('header.openMenu')}
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-base lg:text-lg font-bold text-slate-800 tracking-tight">
-            {title}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h1 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
+            {t('header.welcomeBack')}
           </h1>
           <span
-            className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${
+            className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
               isSynced
-                ? 'text-emerald-700 bg-emerald-50 border-emerald-200/80'
-                : 'text-amber-700 bg-amber-50 border-amber-200/80'
+                ? 'text-emerald-200 bg-white/10 border-white/15'
+                : 'text-amber-200 bg-amber-500/20 border-amber-300/30'
             }`}
           >
             {isSynced ? (
-              <Cloud className="w-3 h-3 text-emerald-600" />
+              <Cloud className="w-3 h-3 text-emerald-300" />
             ) : (
-              <CloudOff className="w-3 h-3 text-amber-600" />
+              <CloudOff className="w-3 h-3 text-amber-300" />
             )}
-            <span>{isSynced ? 'Synced with Cloud' : 'Offline Cache'}</span>
+            <span>{isSynced ? t('syncedWithCloud') : t('offlineCache')}</span>
           </span>
         </div>
       </div>
 
-      {/* Right Controls */}
-      <div className="flex items-center gap-3">
-        <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 rounded-xl">
-          <Calendar className="w-3.5 h-3.5 text-brand-600" />
-          <span>{dateStr}</span>
+      {/* Center: Live Date & Time */}
+      <div className="hidden md:flex items-center gap-2 text-xs font-medium text-emerald-100/90 bg-white/5 border border-white/10 px-3.5 py-1.5 rounded-full">
+        <span>{dateStr}</span>
+        <span className="text-emerald-300/60">•</span>
+        <span className="font-mono font-semibold text-white">{timeStr}</span>
+      </div>
+
+      {/* Right: Language Toggle (EN | বাংলা), Alerts Bell, Profile */}
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* EN | বাংলা Segmented Pill */}
+        <div
+          className="inline-flex items-center bg-[#032E25] border border-white/15 rounded-full p-0.5 text-[11px] font-bold"
+          role="group"
+          aria-label="Language toggle"
+        >
+          <button
+            type="button"
+            onClick={() => setLang('en')}
+            className={`px-2.5 py-1 rounded-full transition flex items-center gap-1 ${
+              lang === 'en'
+                ? 'bg-[#10B981] text-white shadow-xs'
+                : 'text-emerald-100/75 hover:text-white'
+            }`}
+          >
+            <Globe className="w-3 h-3 hidden sm:inline" />
+            <span>EN</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLang('bn')}
+            className={`px-2.5 py-1 rounded-full transition ${
+              lang === 'bn'
+                ? 'bg-[#10B981] text-white shadow-xs'
+                : 'text-emerald-100/75 hover:text-white'
+            }`}
+          >
+            বাংলা
+          </button>
         </div>
 
-        <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-          <img 
-            src="/logo.jpeg" 
-            alt="Logo" 
-            className="w-7 h-7 rounded-full object-cover border border-brand-300 shadow-xs" 
+        {/* Notification Bell */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setAlertsOpen((o) => !o)}
+            className="relative p-2 rounded-xl text-emerald-100 hover:text-white hover:bg-white/10 transition"
+            title={t('header.alerts')}
+          >
+            <Bell className="w-4 h-4" />
+            {totalAlerts > 0 && (
+              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-[#054437]" />
+            )}
+          </button>
+
+          {alertsOpen && (
+            <div className="absolute right-0 mt-2 w-64 bg-white text-slate-800 rounded-2xl shadow-xl border border-slate-200 p-3 space-y-2 z-50">
+              <div className="text-xs font-bold text-slate-700 border-b border-slate-100 pb-1.5">
+                {t('header.alerts')}
+              </div>
+              {totalAlerts === 0 ? (
+                <p className="text-xs text-slate-500 py-1">{t('header.noAlerts')}</p>
+              ) : (
+                <div className="space-y-1.5 text-xs">
+                  {lowStockCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAlertsOpen(false);
+                        onNavigateTab?.('inventory');
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold transition"
+                    >
+                      {t('header.lowStockAlertCount', { count: lowStockCount })}
+                    </button>
+                  )}
+                  {dueCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAlertsOpen(false);
+                        onNavigateTab?.('baki');
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-xl bg-amber-50 text-amber-800 hover:bg-amber-100 font-semibold transition"
+                    >
+                      {t('header.dueAlertCount', { count: dueCount })}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Shop / User Profile Badge */}
+        <div className="flex items-center gap-2 pl-2 border-l border-white/15">
+          <img
+            src="/logo.jpeg"
+            alt={shopName}
+            className="w-8 h-8 rounded-full object-cover border-2 border-emerald-400/70 shrink-0"
           />
-          <div className="hidden md:block text-left text-xs">
-            <div className="font-semibold text-slate-800 leading-tight max-w-[140px] truncate">{shopName}</div>
+          <div className="hidden sm:block text-left leading-tight">
+            <div className="text-xs font-bold text-white max-w-[130px] truncate">
+              {shopName}
+            </div>
+            <div className="text-[10px] text-emerald-200/80 max-w-[130px] truncate">
+              {ownerName}
+            </div>
           </div>
         </div>
 
         {onSignOut && (
           <button
             onClick={onSignOut}
-            title="Sign out"
-            className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-coral-700 bg-slate-100 hover:bg-coral-50 px-2.5 py-1.5 rounded-xl transition border border-slate-200/60"
+            title={t('sidebar.signOut')}
+            className="lg:hidden p-2 rounded-xl text-emerald-100 hover:text-white hover:bg-white/10 transition"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sign Out</span>
+            <LogOut className="w-4 h-4" />
           </button>
         )}
       </div>
