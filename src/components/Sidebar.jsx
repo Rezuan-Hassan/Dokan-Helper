@@ -8,7 +8,6 @@ import {
   TrendingUp,
   LogOut,
   FileText,
-  HelpCircle,
 } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -144,7 +143,7 @@ export default function Sidebar({
           </div>
         </div>
 
-        {/* Bottom Need Help Card & Snapshot */}
+        {/* Bottom Snapshot & Sign Out */}
         <div className="p-4 border-t border-white/10 space-y-3">
           <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs space-y-1.5">
             <div className="flex justify-between text-emerald-100/75">
@@ -155,26 +154,6 @@ export default function Sidebar({
               <span>{t('sidebar.totalDue')}</span>
               <span className="font-bold text-amber-300">{formatTaka(totalDue)}</span>
             </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-[#075847] border border-white/10 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-white">
-              <HelpCircle className="w-4 h-4 text-emerald-300" />
-              <span>{t('sidebar.needHelp')}</span>
-            </div>
-            <p className="text-[11px] text-emerald-100/75 leading-relaxed">
-              {t('sidebar.needHelpDesc')}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentTab('ai-assistant');
-                setIsMobileOpen(false);
-              }}
-              className="w-full py-2 px-3 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white text-xs font-bold transition shadow-sm"
-            >
-              {t('sidebar.askAiBtn')}
-            </button>
           </div>
 
           {onSignOut && (

@@ -375,6 +375,12 @@ export const TRANSLATIONS = {
     // Auth View
     auth: {
       tagline: 'AI Smart Retail & Inventory Platform',
+      heroTagline: 'Smart Voice-First AI Shop Management',
+      highlight1: 'Voice Sales & Live Inventory Sync',
+      highlight2: 'Instant Handwritten Ledger Scanner',
+      highlight3: '1-Click WhatsApp Due Reminders',
+      welcomeTitle: 'Welcome to your shop ledger',
+      welcomeSubtitle: 'Sign in or create a free shop account to manage sales, stock, and dues.',
       signIn: 'Sign In',
       signUp: 'Create Shop Account',
       shopName: 'Shop Name',
@@ -399,6 +405,11 @@ export const TRANSLATIONS = {
       stockUpdated: 'Inventory stock updated',
       productAdded: 'Added {name} to inventory',
       importedRows: 'Imported {count} row(s) to Cloud',
+    },
+    floatingHelper: {
+      nudge: 'Need help? Ask AI Assistant',
+      ariaLabel: 'Open AI Assistant',
+      dismiss: 'Dismiss',
     },
   },
 
@@ -778,6 +789,12 @@ export const TRANSLATIONS = {
     // Auth View
     auth: {
       tagline: 'এআই স্মার্ট দোকান ও ইনভেন্টরি প্ল্যাটফর্ম',
+      heroTagline: 'স্মার্ট ভয়েস-ফার্স্ট এআই দোকান ব্যবস্থাপনা',
+      highlight1: 'ভয়েস বিক্রি ও লাইভ স্টক সিঙ্ক',
+      highlight2: 'হাতে লেখা খাতা ও মেমো স্ক্যানার',
+      highlight3: '১-ক্লিক হোয়াটসঅ্যাপ বাকি রিমাইন্ডার',
+      welcomeTitle: 'আপনার দোকানের ডিজিটাল খাতা',
+      welcomeSubtitle: 'বিক্রি, স্টক ও বাকি হিসাব রাখতে সাইন ইন করুন বা ফ্রি অ্যাকাউন্ট খুলুন।',
       signIn: 'সাইন ইন',
       signUp: 'নতুন দোকান অ্যাকাউন্ট',
       shopName: 'দোকানের নাম',
@@ -802,6 +819,11 @@ export const TRANSLATIONS = {
       stockUpdated: 'স্টক আপডেট করা হয়েছে',
       productAdded: '{name} স্টকে যোগ করা হয়েছে',
       importedRows: '{count}টি তথ্য ক্লাউডে সংরক্ষিত হয়েছে',
+    },
+    floatingHelper: {
+      nudge: 'সাহায্য লাগবে? এআই সহকারীকে জিজ্ঞেস করুন',
+      ariaLabel: 'এআই সহকারী খুলুন',
+      dismiss: 'বন্ধ করুন',
     },
   },
 };

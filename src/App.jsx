@@ -14,6 +14,7 @@ import SmartAssistantChat from './components/SmartAssistantChat';
 import DocsView from './components/DocsView';
 import AuthView from './components/AuthView';
 import Toast from './components/Toast';
+import FloatingAiHelper from './components/FloatingAiHelper';
 
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import {
@@ -467,6 +468,12 @@ export default function App() {
         existingCustomers={(state.customersBaki || []).map((c) => c.customerName).filter(Boolean)}
         onClose={() => setIsBulkImporterOpen(false)}
         onApproveImport={handleApproveBulkImport}
+      />
+
+      {/* Floating Bottom-Right AI Helper */}
+      <FloatingAiHelper
+        currentTab={currentTab}
+        onOpenAssistant={() => handleTabChange('ai-assistant')}
       />
 
       {/* Toast Notification */}
