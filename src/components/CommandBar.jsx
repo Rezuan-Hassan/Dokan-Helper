@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Mic, MicOff, Sparkles, Send, Upload, Loader2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { useMobileVoiceCapture } from '../hooks/useMobileVoiceCapture';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 
 const COMMAND_DRAFT_KEY = 'dokan_draft_command';
 
@@ -41,9 +41,9 @@ export default function CommandBar({
     audioLevel,
     interimTranscript,
     voiceError,
-    startCapture,
-    stopCapture,
-  } = useMobileVoiceCapture({
+    startListening,
+    stopListening,
+  } = useVoiceInput({
     speechLang,
     onTranscript: (transcript) => {
       if (!transcript) return;
@@ -176,7 +176,15 @@ export default function CommandBar({
           <button
             type="button"
             disabled={isRequestingPermission || isTranscribing}
-            onClick={isListening ? stopCapture : startCapture}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (isListening) {
+                stopListening(e);
+              } else {
+                startListening(e);
+              }
+            }}
             title={isListening ? t('voice.tapToStop') : t('commandBar.micStart')}
             className={`px-3 py-3 rounded-xl border transition flex items-center justify-center gap-1.5 text-xs font-bold ${
               isListening

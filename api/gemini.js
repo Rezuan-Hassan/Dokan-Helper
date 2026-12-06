@@ -1193,9 +1193,10 @@ Return strictly a valid JSON object:
   // ACTION 7: transcribe_audio (Mobile-Proof Voice Transcription -> gemini-3.5-flash-lite)
   // ==========================================================================
   if (action === 'transcribe_audio') {
-    const { audio, mimeType = 'audio/webm', lang = 'bn' } = payload || {};
-    if (!audio) {
-      return sendJson(res, 400, { error: 'Missing base64 audio data in payload' });
+    const { audio, audioBase64, mimeType = 'audio/webm', lang = 'bn' } = payload || {};
+    const rawAudio = audioBase64 || audio;
+    if (!rawAudio) {
+      return sendJson(res, 400, { success: false, error: 'Missing base64 audio data in payload' });
     }
     if (!hasGemini) {
       return sendJson(res, 200, {
@@ -1205,7 +1206,8 @@ Return strictly a valid JSON object:
       });
     }
 
-    const cleanBase64 = String(audio).replace(/^data:audio\/[a-zA-Z0-9.+_-]+;base64,/, '');
+    const cleanMime = String(mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+    const cleanBase64 = String(rawAudio).replace(/^data:[^;]+(?:;[^;]+)*;base64,/, '');
     const transcribePrompt = `Transcribe this short voice recording from a Bangladeshi grocery shopkeeper.
 The speaker may speak in Bangla, Banglish (Romanized Bengali), or English, often mentioning product names, quantities, Taka amounts, customer names, or phone numbers.
 Preferred language hint: "${lang}".
@@ -1222,7 +1224,7 @@ Return strictly a valid JSON object:
       const contents = [
         {
           inlineData: {
-            mimeType: mimeType || 'audio/webm',
+            mimeType: cleanMime,
             data: cleanBase64,
           },
         },
@@ -1240,6 +1242,7 @@ Return strictly a valid JSON object:
         success: true,
         fallback: false,
         provider,
+        transcript,
         data: { transcript },
       });
     } catch (err) {

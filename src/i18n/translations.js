@@ -432,6 +432,8 @@ export const TRANSLATIONS = {
       insecureContext: 'Voice input requires HTTPS or localhost.',
       unsupported: 'Voice recording is not supported in this browser.',
       emptyOrQuiet: 'Could not hear any speech. Please speak clearly closer to the mic and try again.',
+      notReadable: 'Microphone is busy or blocked by another app. Close other apps using the mic and try again.',
+      genericError: 'Could not start microphone. Please check your device settings and try again.',
     },
     profile: {
       title: 'Shop Profile',
@@ -920,6 +922,8 @@ export const TRANSLATIONS = {
       insecureContext: 'ভয়েস ব্যবহারের জন্য HTTPS বা localhost প্রয়োজন।',
       unsupported: 'এই ব্রাউজারে ভয়েস রেকর্ডিং সমর্থিত নয়।',
       emptyOrQuiet: 'কোনো কথা শোনা যায়নি। মাইক্রোফোনের কাছে পরিষ্কারভাবে বলে আবার চেষ্টা করুন।',
+      notReadable: 'মাইক্রোফোনটি অন্য কোনো অ্যাপ ব্যবহার করছে বা ব্লক আছে। অন্য অ্যাপ বন্ধ করে আবার চেষ্টা করুন।',
+      genericError: 'মাইক্রোফোন চালু করা যায়নি। ডিভাইসের সেটিংস দেখে আবার চেষ্টা করুন।',
     },
     profile: {
       title: 'দোকানের প্রোফাইল',

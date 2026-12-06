@@ -25,7 +25,7 @@ import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
 import { calculateTransactionTotals } from '../utils/calculations';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useShopProfile } from '../context/ShopProfileContext';
-import { useMobileVoiceCapture } from '../hooks/useMobileVoiceCapture';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 import CartItemsEditor from './CartItemsEditor';
 
 const MODELS = [
@@ -733,9 +733,9 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
     audioLevel,
     interimTranscript,
     voiceError,
-    startCapture,
-    stopCapture,
-  } = useMobileVoiceCapture({
+    startListening,
+    stopListening,
+  } = useVoiceInput({
     speechLang: voiceLang,
     onTranscript: (transcript) => {
       if (transcript) {
@@ -744,11 +744,13 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
     },
   });
 
-  const handleToggleVoice = () => {
+  const handleToggleVoice = (e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
     if (isListening) {
-      stopCapture();
+      stopListening(e);
     } else {
-      startCapture();
+      startListening(e);
     }
   };
 
