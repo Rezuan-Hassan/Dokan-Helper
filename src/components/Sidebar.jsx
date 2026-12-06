@@ -121,21 +121,13 @@ export default function Sidebar({
         {/* Brand Header */}
         <div className="px-5 py-4 border-b border-white/10">
           <div className="flex items-center gap-3">
-            {profile?.logo_url ? (
-              <img
-                src={profile.logo_url}
-                alt={shopDisplayName}
-                className="w-9 h-9 rounded-xl object-cover border border-white/20 shrink-0"
-              />
-            ) : (
-              <BrandLogo size="md" />
-            )}
+            <BrandLogo size="md" />
             <div className="min-w-0">
               <div className="font-bold text-white text-[15px] tracking-tight truncate">
-                {shopDisplayName}
+                {t('appName')}
               </div>
               <p className="text-[11px] text-emerald-200/75 truncate">
-                {ownerDisplayName}
+                {shopDisplayName}
               </p>
             </div>
           </div>
