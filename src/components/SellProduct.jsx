@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useLocalize } from '../context/DynamicTranslationContext';
-import { getProductIconMeta } from '../utils/productIconMapper';
+import { ProductBadgeIcon } from '../utils/productIconMapper';
 import { calculateTransactionTotals, round2 } from '../utils/calculations';
 import { getUnitFamily, convertToBaseUnit } from '../utils/unitConverter';
 import { isValidBdPhone, normalizeBdPhone } from '../utils/bakiRisk';
@@ -41,11 +41,11 @@ export default function SellProduct({
   const { td, fc, fq, fp, fn, lu, lc, lpm } = useLocalize();
 
   const inventory = useMemo(
-    () => (Array.isArray(state?.inventory) ? state.inventory : []),
+    () => (Array.isArray(state?.inventory) ? state.inventory.filter(Boolean) : []),
     [state?.inventory]
   );
   const customers = useMemo(
-    () => (Array.isArray(state?.customersBaki) ? state.customersBaki : []),
+    () => (Array.isArray(state?.customersBaki) ? state.customersBaki.filter(Boolean) : []),
     [state?.customersBaki]
   );
 
@@ -91,7 +91,8 @@ export default function SellProduct({
   }, [inventory, search, selectedCategory, td, lc]);
 
   const addToCart = (item) => {
-    if (!item || Number(item.stock || 0) <= 0) return;
+    const stockVal = Number(item?.stock ?? item?.quantity ?? 0) || 0;
+    if (!item || stockVal <= 0) return;
     setCompletedTx(null);
     setErrorMsg('');
     setCart((prev) => {
@@ -105,13 +106,13 @@ export default function SellProduct({
         ...prev,
         {
           id: item.id,
-          name: item.name,
+          name: item.name || 'Item',
           baseUnit: item.unit || 'pcs',
           unit: item.unit || 'pcs',
           qty: 1,
-          unitPrice: round2(item.sellingPrice || item.sell_price || 0),
-          buyPrice: round2(item.costPrice || item.buy_price || 0),
-          maxStock: Number(item.stock || 0),
+          unitPrice: round2(item.sellingPrice ?? item.sell_price ?? item.costPrice ?? item.buy_price ?? 0),
+          buyPrice: round2(item.costPrice ?? item.buy_price ?? 0),
+          maxStock: stockVal,
         },
       ];
     });
@@ -327,10 +328,10 @@ export default function SellProduct({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[600px] overflow-y-auto pr-1">
               {filteredInventory.map((item) => {
-                const iconMeta = getProductIconMeta(item.name, item.category);
-                const Icon = iconMeta.icon;
-                const stockNum = Number(item.stock || 0);
-                const threshold = Number(item.lowStockThreshold || 0);
+                const stockNum = Number(item.stock ?? item.quantity ?? 0) || 0;
+                const threshold = Number(item.lowStockThreshold ?? item.low_stock_threshold ?? 0) || 0;
+                const itemSellPrice = round2(item.sellingPrice ?? item.sell_price ?? item.costPrice ?? item.buy_price ?? 0);
+                const itemUnit = String(item.unit || 'pcs');
                 const isOut = stockNum <= 0;
                 const isLow = !isOut && stockNum <= threshold;
                 const inCart = cart.find((c) => c.id === item.id);
@@ -345,17 +346,13 @@ export default function SellProduct({
                     }`}
                   >
                     <div className="flex items-start gap-3">
-                      <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconMeta.bg} ${iconMeta.color}`}
-                      >
-                        <Icon className="w-5 h-5" />
-                      </div>
+                      <ProductBadgeIcon name={item.name} category={item.category} size="lg" />
                       <div className="min-w-0 flex-1">
                         <h3 className="text-sm font-bold text-slate-800 truncate">
                           {td(item.name)}
                         </h3>
                         <p className="text-xs font-semibold text-[#054437] mt-0.5">
-                          {fc(item.sellingPrice)} / {lu(item.unit)}
+                          {fc(itemSellPrice)} / {lu(itemUnit)}
                         </p>
                       </div>
                     </div>
@@ -372,7 +369,7 @@ export default function SellProduct({
                       >
                         {isOut
                           ? t('sell.outOfStock')
-                          : `${fq(stockNum, item.unit)} ${t('sell.leftInStock')}`}
+                          : `${fq(stockNum, itemUnit)} ${t('sell.leftInStock')}`}
                       </span>
 
                       {inCart ? (
@@ -663,21 +660,25 @@ export default function SellProduct({
                         {t('sell.quickCustomers')}:
                       </span>
                       <div className="flex flex-wrap gap-1.5">
-                        {customers.slice(0, 6).map((cust) => (
-                          <button
-                            key={cust.id}
-                            type="button"
-                            onClick={() => {
-                              setCustomerName(cust.customerName || '');
-                              setCustomerPhone(cust.phone || '');
-                              setErrorMsg('');
-                            }}
-                            className="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-[#10B981] text-[11px] font-semibold text-slate-700 transition"
-                          >
-                            {td(cust.customerName)}
-                            {cust.phone ? ` (${fp(cust.phone)})` : ''}
-                          </button>
-                        ))}
+                        {customers.slice(0, 6).map((cust) => {
+                          const cName = String(cust.customerName ?? cust.name ?? '');
+                          const cPhone = String(cust.phone ?? cust.customer_phone ?? '');
+                          return (
+                            <button
+                              key={cust.id}
+                              type="button"
+                              onClick={() => {
+                                setCustomerName(cName);
+                                setCustomerPhone(cPhone);
+                                setErrorMsg('');
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-white border border-slate-200 hover:border-[#10B981] text-[11px] font-semibold text-slate-700 transition"
+                            >
+                              {td(cName)}
+                              {cPhone ? ` (${fp(cPhone)})` : ''}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
