@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  ShoppingBag,
   Sparkles,
   Package,
   BookOpen,
@@ -11,8 +12,8 @@ import {
   Settings,
   Download,
 } from 'lucide-react';
-import { formatTaka } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import BrandLogo from './BrandLogo';
 
@@ -27,10 +28,11 @@ export default function Sidebar({
   onInstallApp,
 }) {
   const { t } = useLanguage();
+  const { td, fc, fn } = useLocalize();
   const { profile } = useShopProfile();
 
-  const shopDisplayName = profile?.shop_name || state.shopInfo?.name || t('appName');
-  const ownerDisplayName = profile?.owner_name || state.shopInfo?.proprietor || t('cloudSynced');
+  const shopDisplayName = td(profile?.shop_name || state.shopInfo?.name || t('appName'));
+  const ownerDisplayName = td(profile?.owner_name || state.shopInfo?.proprietor || t('cloudSynced'));
 
   const safeInventory = Array.isArray(state?.inventory) ? state.inventory : [];
   const safeCustomers = Array.isArray(state?.customersBaki) ? state.customersBaki : [];
@@ -45,6 +47,7 @@ export default function Sidebar({
 
   const mainNav = [
     { id: 'dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
+    { id: 'sell', label: t('nav.sellProduct'), icon: ShoppingBag },
     { id: 'ai-assistant', label: t('nav.aiAssistant'), icon: Sparkles },
     { id: 'inventory', label: t('nav.inventory'), icon: Package, count: lowStockCount },
     { id: 'baki', label: t('nav.dues'), icon: BookOpen, count: dueCount },
@@ -89,7 +92,7 @@ export default function Sidebar({
           <span className="truncate">{item.label}</span>
         </div>
 
-        {item.count > 0 && (
+            {item.count > 0 && (
           <span
             className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
               isActive
@@ -99,7 +102,7 @@ export default function Sidebar({
                 : 'bg-amber-400/90 text-slate-900'
             }`}
           >
-            {item.count}
+            {fn(item.count)}
           </span>
         )}
       </button>
@@ -159,11 +162,11 @@ export default function Sidebar({
           <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs space-y-1.5">
             <div className="flex justify-between text-emerald-100/75">
               <span>{t('sidebar.todaySales')}</span>
-              <span className="font-bold text-emerald-300">{formatTaka(todaySales)}</span>
+              <span className="font-bold text-emerald-300">{fc(todaySales)}</span>
             </div>
             <div className="flex justify-between text-emerald-100/75">
               <span>{t('sidebar.totalDue')}</span>
-              <span className="font-bold text-amber-300">{formatTaka(totalDue)}</span>
+              <span className="font-bold text-amber-300">{fc(totalDue)}</span>
             </div>
           </div>
 

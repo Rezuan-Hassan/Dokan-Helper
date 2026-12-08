@@ -16,8 +16,10 @@ import AuthView from './components/AuthView';
 import Toast from './components/Toast';
 import FloatingAiHelper from './components/FloatingAiHelper';
 import ShopProfile from './components/ShopProfile';
+import SellProduct from './components/SellProduct';
 import ErrorBoundary from './components/ErrorBoundary';
 import { useLanguage } from './i18n/LanguageContext';
+import { useLocalize } from './context/DynamicTranslationContext';
 import { ShopProfileProvider } from './context/ShopProfileContext';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import BrandLogo from './components/BrandLogo';
@@ -40,6 +42,7 @@ import {
 
 export default function App() {
   const { t, lang } = useLanguage();
+  const { registerTexts } = useLocalize();
   const {
     canShowInstall,
     showIosGuide,
@@ -168,6 +171,35 @@ export default function App() {
       mounted = false;
     };
   }, [currentUserId]);
+
+  // Pre-warm Layer 2 AI batch translation for all dynamic shop records when data or language changes
+  useEffect(() => {
+    const texts = [];
+    if (state?.shopInfo?.name) texts.push(state.shopInfo.name);
+    if (state?.shopInfo?.proprietor) texts.push(state.shopInfo.proprietor);
+    (state?.inventory || []).forEach((item) => {
+      if (item?.name) texts.push(item.name);
+      if (item?.category) texts.push(item.category);
+    });
+    (state?.customersBaki || []).forEach((cust) => {
+      if (cust?.customerName) texts.push(cust.customerName);
+      if (cust?.address) texts.push(cust.address);
+      if (cust?.itemsNote) texts.push(cust.itemsNote);
+    });
+    (state?.transactions || []).slice(0, 60).forEach((tx) => {
+      if (tx?.itemName) texts.push(tx.itemName);
+      if (tx?.description) texts.push(tx.description);
+      if (tx?.customer) texts.push(tx.customer);
+      if (Array.isArray(tx?.items)) {
+        tx.items.forEach((it) => {
+          if (it?.item_name) texts.push(it.item_name);
+        });
+      }
+    });
+    if (texts.length > 0) {
+      registerTexts(texts);
+    }
+  }, [state, lang, registerTexts]);
 
   const showToast = (message, type = 'success', extra = {}) => {
     setToast({ message, type, ...extra });
@@ -410,8 +442,8 @@ export default function App() {
 
         {/* Content Container */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
-          {/* AI Command Bar (hidden on full-page Smart Assistant Chatbot tab) */}
-          {currentTab !== 'ai-assistant' && (
+          {/* AI Command Bar (hidden on full-page Smart Assistant & Sell Product POS tabs) */}
+          {currentTab !== 'ai-assistant' && currentTab !== 'sell' && (
             <section>
               <CommandBar
                 onCommandSubmit={handleCommandSubmit}
@@ -437,6 +469,19 @@ export default function App() {
                     setParsedHitlData(checkoutData);
                     setIsHitlModalOpen(true);
                   }}
+                />
+              )}
+
+              {currentTab === 'sell' && (
+                <SellProduct
+                  state={state}
+                  user={user}
+                  onStateUpdated={(nextState) => {
+                    setState({ ...nextState });
+                    setSyncStatus('synced');
+                  }}
+                  onViewCashMemo={(tx) => setCashMemoTx(tx)}
+                  onNotify={showToast}
                 />
               )}
 

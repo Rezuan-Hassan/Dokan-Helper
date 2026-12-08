@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Menu, Bell, Cloud, CloudOff, LogOut, Globe, Store, Settings, ChevronDown, Download } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 
 export default function Header({
@@ -16,6 +17,7 @@ export default function Header({
   onInstallApp,
 }) {
   const { lang, setLang, t } = useLanguage();
+  const { td, fn, fd } = useLocalize();
   const { profile } = useShopProfile();
   const [now, setNow] = useState(() => new Date());
   const [alertsOpen, setAlertsOpen] = useState(false);
@@ -27,8 +29,8 @@ export default function Header({
   }, []);
 
   const emailPrefix = userEmail ? String(userEmail).split('@')[0] : '';
-  const shopName = profile?.shop_name || shopInfo?.name || t('header.storeManager');
-  const ownerName = profile?.owner_name || shopInfo?.proprietor || emailPrefix || t('header.storeManager');
+  const shopName = td(profile?.shop_name || shopInfo?.name || t('header.storeManager'));
+  const ownerName = td(profile?.owner_name || shopInfo?.proprietor || emailPrefix || t('header.storeManager'));
   const isSynced = syncStatus === 'synced';
 
   const safeInventory = Array.isArray(inventory) ? inventory : [];
@@ -37,17 +39,13 @@ export default function Header({
   const dueCount = safeCustomers.filter((c) => c && Number(c.totalDue || 0) > 0).length;
   const totalAlerts = lowStockCount + dueCount;
 
-  const locale = lang === 'bn' ? 'bn-BD' : 'en-US';
-  const dateStr = now.toLocaleDateString(locale, {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-  const timeStr = now.toLocaleTimeString(locale, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const dateStr = fd(now, { short: true });
+  const timeStr = fn(
+    now.toLocaleTimeString(lang === 'bn' ? 'bn-BD' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  );
 
   return (
     <header className="sticky top-0 z-30 bg-[#054437] text-white border-b border-white/10 px-4 lg:px-7 py-3 flex items-center justify-between gap-3">
@@ -166,7 +164,7 @@ export default function Header({
                       }}
                       className="w-full text-left px-2.5 py-2 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold transition"
                     >
-                      {t('header.lowStockAlertCount', { count: lowStockCount })}
+                      {t('header.lowStockAlertCount', { count: fn(lowStockCount) })}
                     </button>
                   )}
                   {dueCount > 0 && (
@@ -178,7 +176,7 @@ export default function Header({
                       }}
                       className="w-full text-left px-2.5 py-2 rounded-xl bg-amber-50 text-amber-800 hover:bg-amber-100 font-semibold transition"
                     >
-                      {t('header.dueAlertCount', { count: dueCount })}
+                      {t('header.dueAlertCount', { count: fn(dueCount) })}
                     </button>
                   )}
                 </div>

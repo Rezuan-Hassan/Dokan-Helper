@@ -619,6 +619,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         shopProfile: profile,
         modelId: activeModel.id,
         provider: activeModel.provider,
+        lang,
       });
 
       const assistantMsg = {

@@ -28,13 +28,14 @@ import {
   BarChart,
   Bar,
 } from 'recharts';
-import { formatTaka } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { ProductBadgeIcon, getTransactionIconMeta } from '../utils/productIconMapper';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 
 function CustomTooltip({ active, payload, label }) {
+  const { fc } = useLocalize();
   if (active && payload && payload.length) {
     return (
       <div className="p-3 bg-white border border-[#E8EFEC] rounded-2xl shadow-lg text-xs space-y-1.5 min-w-[130px]">
@@ -45,7 +46,7 @@ function CustomTooltip({ active, payload, label }) {
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
               {entry.name}:
             </span>
-            <span className="font-bold text-slate-800">{formatTaka(entry.value)}</span>
+            <span className="font-bold text-slate-800">{fc(entry.value)}</span>
           </div>
         ))}
       </div>
@@ -59,7 +60,8 @@ export default function DashboardView({
   onNavigateTab,
   onQuickCheckout,
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const { td, fc, fn, fnum, fd, lu, lc } = useLocalize();
   const { profile, loadingProfile } = useShopProfile();
   const [chartType, setChartType] = useState('area');
   const [productSearch, setProductSearch] = useState('');
@@ -104,19 +106,26 @@ export default function DashboardView({
   ).length;
 
   const chartData = useMemo(() => {
+    const DAY_BN = {
+      Mon: 'সোম', Tue: 'মঙ্গল', Wed: 'বুধ', Thu: 'বৃহঃ', Fri: 'শুক্র', Sat: 'শনি', Sun: 'রবি',
+    };
     if (safeTrends.length > 0) {
-      return safeTrends.map((d, i) => ({
-        day: d?.day || `D${i + 1}`,
-        sales: Number.isFinite(Number(d?.sales)) ? Number(d.sales) : 0,
-        expenses: Number.isFinite(Number(d?.expenses)) ? Number(d.expenses) : 0,
-      }));
+      return safeTrends.map((d, i) => {
+        const rawDay = d?.day || `D${i + 1}`;
+        const dayLabel = lang === 'bn' ? (DAY_BN[rawDay] || fn(rawDay)) : rawDay;
+        return {
+          day: dayLabel,
+          sales: Number.isFinite(Number(d?.sales)) ? Number(d.sales) : 0,
+          expenses: Number.isFinite(Number(d?.expenses)) ? Number(d.expenses) : 0,
+        };
+      });
     }
     return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => ({
-      day,
+      day: lang === 'bn' ? DAY_BN[day] : day,
       sales: 0,
       expenses: 0,
     }));
-  }, [safeTrends]);
+  }, [safeTrends, lang, fn]);
 
   // Live Top Products from real transactions (zero dummy data)
   const topProducts = useMemo(() => {
@@ -170,11 +179,12 @@ export default function DashboardView({
           selectedCategory === 'All' || item.category === selectedCategory;
         const matchesSearch =
           !productSearch.trim() ||
-          item.name.toLowerCase().includes(productSearch.toLowerCase());
+          item.name.toLowerCase().includes(productSearch.toLowerCase()) ||
+          String(td(item.name) || '').toLowerCase().includes(productSearch.toLowerCase());
         return matchesCat && matchesSearch;
       })
       .slice(0, 8);
-  }, [state.inventory, selectedCategory, productSearch]);
+  }, [state.inventory, selectedCategory, productSearch, td]);
 
   const addToCart = (item) => {
     setCart((prev) => {
@@ -248,13 +258,13 @@ export default function DashboardView({
   };
 
   const ownerNameVal = profile?.owner_name || state.shopInfo?.proprietor || '';
-  const ownerGreeting = ownerNameVal ? `, ${ownerNameVal}` : '';
+  const ownerGreeting = ownerNameVal ? `, ${td(ownerNameVal)}` : '';
   const showSetupBanner = !loadingProfile && profile && !profile.shop_name?.trim() && !bannerDismissed;
 
   const kpiCards = [
     {
       label: t('dashboard.todaySales'),
-      value: formatTaka(todaySales),
+      value: fc(todaySales),
       sub: todaySales > 0 ? t('dashboard.salesSub') : t('dashboard.noSalesSub'),
       icon: TrendingUp,
       circleBg: 'bg-emerald-100 text-emerald-600',
@@ -262,7 +272,7 @@ export default function DashboardView({
     },
     {
       label: t('dashboard.todayExpenses'),
-      value: formatTaka(todayExpenses),
+      value: fc(todayExpenses),
       sub: todayExpenses > 0 ? t('dashboard.expensesSub') : t('dashboard.noExpensesSub'),
       icon: TrendingDown,
       circleBg: 'bg-sky-100 text-sky-600',
@@ -270,18 +280,18 @@ export default function DashboardView({
     },
     {
       label: t('dashboard.netProfit'),
-      value: formatTaka(todayNetProfit),
-      sub: t('dashboard.profitMargin', { pct: marginPct }),
+      value: fc(todayNetProfit),
+      sub: t('dashboard.profitMargin', { pct: fn(marginPct) }),
       icon: Wallet,
       circleBg: 'bg-violet-100 text-violet-600',
       subColor: todayNetProfit >= 0 ? 'text-emerald-600' : 'text-rose-600',
     },
     {
       label: t('dashboard.totalDue'),
-      value: formatTaka(totalBaki),
+      value: fc(totalBaki),
       sub:
         pendingCustomersCount > 0
-          ? t('dashboard.pendingCustomers', { count: pendingCustomersCount })
+          ? t('dashboard.pendingCustomers', { count: fn(pendingCustomersCount) })
           : t('dashboard.allCleared'),
       icon: BookOpen,
       circleBg: 'bg-amber-100 text-amber-600',
@@ -423,6 +433,7 @@ export default function DashboardView({
                       />
                       <YAxis
                         tick={{ fontSize: 11, fill: '#64748b' }}
+                        tickFormatter={(val) => fn(val)}
                         axisLine={false}
                         tickLine={false}
                       />
@@ -460,6 +471,7 @@ export default function DashboardView({
                       />
                       <YAxis
                         tick={{ fontSize: 11, fill: '#64748b' }}
+                        tickFormatter={(val) => fn(val)}
                         axisLine={false}
                         tickLine={false}
                       />
@@ -512,15 +524,15 @@ export default function DashboardView({
                         <ProductBadgeIcon name={prod.name} size="md" />
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-slate-800 truncate">
-                            {prod.name}
+                            {td(prod.name)}
                           </div>
                           <div className="text-[11px] text-slate-400">
-                            {t('dashboard.unitsSold', { qty: prod.qty, unit: prod.unit })}
+                            {t('dashboard.unitsSold', { qty: fnum(prod.qty), unit: lu(prod.unit) })}
                           </div>
                         </div>
                       </div>
                       <div className="text-xs font-extrabold text-slate-900 shrink-0">
-                        {formatTaka(prod.revenue)}
+                        {fc(prod.revenue)}
                       </div>
                     </div>
                   ))}
@@ -568,10 +580,10 @@ export default function DashboardView({
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-slate-800 truncate">
-                              {tx.description}
+                              {td(tx.itemName || tx.description)}
                             </div>
                             <div className="text-[11px] text-slate-400 truncate">
-                              {tx.customer || t('hitl.customerNamePhOpt')} • {tx.timestamp}
+                              {tx.customer ? td(tx.customer) : t('hitl.customerNamePhOpt')} • {tx.createdAt ? fd(tx.createdAt, { short: true }) : fn(tx.timestamp)}
                             </div>
                           </div>
                         </div>
@@ -579,7 +591,7 @@ export default function DashboardView({
                         <div className="text-right shrink-0">
                           <div className="text-xs font-extrabold text-slate-900">
                             {tx.type === 'expense' ? '-' : ''}
-                            {formatTaka(tx.amount)}
+                            {fc(tx.amount)}
                           </div>
                           <span
                             className={`inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -643,7 +655,7 @@ export default function DashboardView({
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-slate-900 truncate">
-                              {item.name}
+                              {td(item.name)}
                             </div>
                             <div
                               className={`text-[11px] font-semibold ${
@@ -652,12 +664,12 @@ export default function DashboardView({
                             >
                               {isCritical
                                 ? t('dashboard.criticalLeft', {
-                                    qty: item.stock,
-                                    unit: item.unit,
+                                    qty: fnum(item.stock),
+                                    unit: lu(item.unit),
                                   })
                                 : t('dashboard.lowLeft', {
-                                    qty: item.stock,
-                                    unit: item.unit,
+                                    qty: fnum(item.stock),
+                                    unit: lu(item.unit),
                                   })}
                             </div>
                           </div>
@@ -727,7 +739,7 @@ export default function DashboardView({
                     : 'bg-[#F4F7F6] text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
                 }`}
               >
-                {cat === 'All' ? t('dashboard.allCategories') : cat}
+                {cat === 'All' ? t('dashboard.allCategories') : lc(cat)}
               </button>
             ))}
           </div>
@@ -745,14 +757,14 @@ export default function DashboardView({
                   <ProductBadgeIcon name={item.name} category={item.category} size="sm" />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-800">
-                      {item.name}
+                      {td(item.name)}
                     </div>
                     <div className="flex items-center justify-between mt-1 text-[11px]">
                       <span className="font-bold text-[#10B981]">
-                        {formatTaka(item.sellingPrice || item.costPrice)}
+                        {fc(item.sellingPrice || item.costPrice)}
                       </span>
                       <span className="text-slate-400">
-                        {item.stock} {item.unit}
+                        {fnum(item.stock)} {lu(item.unit)}
                       </span>
                     </div>
                   </div>
@@ -764,7 +776,7 @@ export default function DashboardView({
           {/* Cart Items */}
           <div className="border-t border-slate-100 pt-3 space-y-2.5">
             <div className="text-xs font-bold text-slate-700">
-              {t('dashboard.cartItems', { count: cart.length })}
+              {t('dashboard.cartItems', { count: fn(cart.length) })}
             </div>
 
             {cart.length === 0 ? (
@@ -782,7 +794,7 @@ export default function DashboardView({
                       <ProductBadgeIcon name={c.item_name} size="sm" />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-slate-800 truncate">
-                          {c.item_name}
+                          {td(c.item_name)}
                         </div>
                       <div className="flex items-center gap-1.5 mt-1">
                         <button
@@ -793,7 +805,7 @@ export default function DashboardView({
                           <Minus className="w-3 h-3" />
                         </button>
                         <span className="text-xs font-bold text-slate-800 min-w-[24px] text-center">
-                          {c.quantity}
+                          {fn(c.quantity)}
                         </span>
                         <button
                           type="button"
@@ -808,7 +820,7 @@ export default function DashboardView({
 
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-xs font-extrabold text-slate-900">
-                        {formatTaka(c.line_total)}
+                        {fc(c.line_total)}
                       </span>
                       <button
                         type="button"
@@ -828,11 +840,11 @@ export default function DashboardView({
           <div className="border-t border-slate-100 pt-3 space-y-2 text-xs">
             <div className="flex items-center justify-between text-slate-500">
               <span>{t('dashboard.subtotal')}</span>
-              <span className="font-semibold text-slate-800">{formatTaka(cartSubtotal)}</span>
+              <span className="font-semibold text-slate-800">{fc(cartSubtotal)}</span>
             </div>
             <div className="flex items-center justify-between text-sm font-extrabold text-slate-900">
               <span>{t('dashboard.total')}</span>
-              <span>{formatTaka(cartSubtotal)}</span>
+              <span>{fc(cartSubtotal)}</span>
             </div>
             <button
               type="button"

@@ -10,8 +10,9 @@ import {
   XCircle,
   Wallet,
 } from 'lucide-react';
-import { formatTaka, exportInventoryCsv } from '../services/dokanApi';
+import { exportInventoryCsv } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { ProductBadgeIcon } from '../utils/productIconMapper';
 
 export default function InventoryView({
@@ -21,6 +22,7 @@ export default function InventoryView({
   onOpenBulkImporter,
 }) {
   const { t } = useLanguage();
+  const { td, fc, fq, fnum, fn, lu, lc } = useLocalize();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'in_stock' | 'low_stock' | 'out_of_stock'
   const [adjustModalItem, setAdjustModalItem] = useState(null);
@@ -50,8 +52,10 @@ export default function InventoryView({
   const filteredItems = inventory.filter((item) => {
     const matchesSearch =
       item.name.toLowerCase().includes(search.toLowerCase()) ||
+      String(td(item.name) || '').toLowerCase().includes(search.toLowerCase()) ||
       item.nameBn?.toLowerCase().includes(search.toLowerCase()) ||
       item.category?.toLowerCase().includes(search.toLowerCase()) ||
+      String(lc(item.category) || '').toLowerCase().includes(search.toLowerCase()) ||
       item.sku.toLowerCase().includes(search.toLowerCase());
 
     const isOut = item.stock <= 0;
@@ -78,25 +82,25 @@ export default function InventoryView({
   const kpis = [
     {
       label: t('inventory.totalProducts'),
-      value: inventory.length,
+      value: fn(inventory.length),
       icon: Package,
       circle: 'bg-sky-100 text-sky-600',
     },
     {
       label: t('inventory.lowStock'),
-      value: lowStockCount,
+      value: fn(lowStockCount),
       icon: AlertTriangle,
       circle: 'bg-amber-100 text-amber-600',
     },
     {
       label: t('inventory.outOfStock'),
-      value: outOfStockCount,
+      value: fn(outOfStockCount),
       icon: XCircle,
       circle: 'bg-rose-100 text-rose-600',
     },
     {
       label: t('inventory.inventoryValue'),
-      value: formatTaka(totalInventoryValue),
+      value: fc(totalInventoryValue),
       icon: Wallet,
       circle: 'bg-emerald-100 text-emerald-600',
     },
@@ -249,15 +253,15 @@ export default function InventoryView({
                         <div className="flex items-center gap-2.5">
                           <ProductBadgeIcon name={item.name} category={item.category} size="md" />
                           <div>
-                            <div className="font-bold text-slate-800">{item.name}</div>
-                            <div className="text-[11px] text-slate-400">SKU: {item.sku}</div>
+                            <div className="font-bold text-slate-800">{td(item.name)}</div>
+                            <div className="text-[11px] text-slate-400">{fn(item.sku)}</div>
                           </div>
                         </div>
                       </td>
 
                       <td className="py-3 px-3 text-slate-600">
                         <span className="bg-slate-100 px-2.5 py-1 rounded-lg text-[11px] font-medium">
-                          {item.category}
+                          {lc(item.category)}
                         </span>
                       </td>
 
@@ -265,10 +269,10 @@ export default function InventoryView({
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-[11px]">
                             <span className="font-bold text-slate-800">
-                              {item.stock} {item.unit}
+                              {fq(item.stock, item.unit)}
                             </span>
                             <span className="text-slate-400">
-                              {t('inventory.minThreshold', { min: item.lowStockThreshold })}
+                              {t('inventory.minThreshold', { min: fnum(item.lowStockThreshold) })}
                             </span>
                           </div>
                           <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -287,11 +291,11 @@ export default function InventoryView({
                       </td>
 
                       <td className="py-3 px-3 text-slate-500 font-medium whitespace-nowrap">
-                        {formatTaka(item.costPrice)} / {item.unit}
+                        {fc(item.costPrice)} / {lu(item.unit)}
                       </td>
 
                       <td className="py-3 px-3 text-[#059669] font-bold whitespace-nowrap">
-                        {formatTaka(item.sellingPrice)} / {item.unit}
+                        {fc(item.sellingPrice)} / {lu(item.unit)}
                       </td>
 
                       <td className="py-3 px-3 whitespace-nowrap">
@@ -337,13 +341,13 @@ export default function InventoryView({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
           <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#E8EFEC] space-y-4">
             <h4 className="font-bold text-slate-900 text-sm">
-              {t('inventory.adjustTitle')}: {adjustModalItem.name}
+              {t('inventory.adjustTitle')}: {td(adjustModalItem.name)}
             </h4>
 
             <form onSubmit={handleStockSave} className="space-y-4">
               <div>
                 <label className="text-xs font-bold text-slate-600 block mb-1.5">
-                  {t('inventory.newStockLabel', { unit: adjustModalItem.unit })}
+                  {t('inventory.newStockLabel', { unit: lu(adjustModalItem.unit) })}
                 </label>
                 <div className="flex items-center gap-2">
                   <button

@@ -18,14 +18,15 @@ import {
   ShieldAlert,
   ShieldCheck
 } from 'lucide-react';
-import { formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, buildBakiWhatsAppUrl, isValidBdPhone } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { CustomerAvatar } from '../utils/productIconMapper';
 
 export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const { td, fc, fp, fn } = useLocalize();
   const { profile } = useShopProfile();
   const [editingPhoneId, setEditingPhoneId] = useState(null);
   const [phoneDraft, setPhoneDraft] = useState('');
@@ -53,9 +54,11 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
       ? c.status !== 'paid' && c.totalDue > 0
       : c.status === 'paid' || c.totalDue === 0;
 
-    const matchesSearch = c.customerName.toLowerCase().includes(search.toLowerCase()) ||
-                          c.phone.includes(search) ||
-                          (c.itemsNote && c.itemsNote.toLowerCase().includes(search.toLowerCase()));
+    const matchesSearch =
+      c.customerName.toLowerCase().includes(search.toLowerCase()) ||
+      String(td(c.customerName) || '').toLowerCase().includes(search.toLowerCase()) ||
+      c.phone.includes(search) ||
+      (c.itemsNote && c.itemsNote.toLowerCase().includes(search.toLowerCase()));
 
     return matchesFilter && matchesSearch;
   });
@@ -115,24 +118,24 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
       <div className="bg-white rounded-2xl border border-[#E8EFEC] p-5 shadow-glass grid grid-cols-2 lg:grid-cols-4 gap-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
         <div className="sm:pr-4">
           <div className="text-xs font-semibold text-slate-500">{t('dues.totalOutstanding')}</div>
-          <div className="text-2xl font-extrabold text-slate-900 mt-1">{formatTaka(totalOutstanding)}</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">{fc(totalOutstanding)}</div>
         </div>
         <div className="pt-3 sm:pt-0 sm:px-4">
           <div className="text-xs font-semibold text-slate-500">{t('dues.pendingAccounts')}</div>
           <div className="text-2xl font-extrabold text-amber-700 mt-1">
-            {state.customersBaki.filter(c => c.totalDue > 0).length}
+            {fn(state.customersBaki.filter(c => c.totalDue > 0).length)}
           </div>
         </div>
         <div className="pt-3 lg:pt-0 sm:px-4">
           <div className="text-xs font-semibold text-slate-500">{t('dues.highRiskCount')}</div>
           <div className="text-2xl font-extrabold text-rose-600 mt-1">
-            {state.customersBaki.filter(c => c.totalDue > 0 && calculateCustomerRisk(c, state.transactions || []).level === 'High Risk').length}
+            {fn(state.customersBaki.filter(c => c.totalDue > 0 && calculateCustomerRisk(c, state.transactions || []).level === 'High Risk').length)}
           </div>
         </div>
         <div className="pt-3 lg:pt-0 sm:pl-4">
           <div className="text-xs font-semibold text-slate-500">{t('dues.clearedCount')}</div>
           <div className="text-2xl font-extrabold text-[#10B981] mt-1">
-            {state.customersBaki.filter(c => c.totalDue === 0).length}
+            {fn(state.customersBaki.filter(c => c.totalDue === 0).length)}
           </div>
         </div>
       </div>
@@ -158,7 +161,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 filter === 'unpaid' ? 'bg-white text-[#054437] shadow-xs' : 'text-slate-500'
               }`}
             >
-              {t('dues.filterUnpaid', { count: state.customersBaki.filter(c => c.totalDue > 0).length })}
+              {t('dues.filterUnpaid', { count: fn(state.customersBaki.filter(c => c.totalDue > 0).length) })}
             </button>
             <button
               onClick={() => setFilter('all')}
@@ -166,7 +169,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 filter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
               }`}
             >
-              {t('dues.filterAll', { count: state.customersBaki.length })}
+              {t('dues.filterAll', { count: fn(state.customersBaki.length) })}
             </button>
             <button
               onClick={() => setFilter('paid')}
@@ -214,7 +217,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                     <CustomerAvatar name={cust.customerName} size="md" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-bold text-slate-800 text-sm">{cust.customerName}</span>
+                      <span className="font-bold text-slate-800 text-sm">{td(cust.customerName)}</span>
                       {isCleared ? (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 flex items-center gap-1">
                           <CheckCircle className="w-3 h-3" /> {t('dues.clearedBadge')}
@@ -240,7 +243,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                       )}
                     </div>
                     {!isCleared && risk.reason && (
-                      <div className="text-[11px] text-slate-500 mt-0.5">{risk.reason}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">{fn(risk.reason)}</div>
                     )}
                     {cust.customerNameBn && (
                       <div className="text-[11px] text-slate-400">{cust.customerNameBn}</div>
@@ -286,7 +289,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                       ) : (
                         <>
                           <span className={cust.phone ? 'text-slate-600 font-medium' : 'text-slate-400 italic'}>
-                            {cust.phone || t('dues.noPhoneSaved')}
+                            {cust.phone ? fp(cust.phone) : t('dues.noPhoneSaved')}
                           </span>
                           {onUpdatePhone && (
                             <button
@@ -307,7 +310,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                     {cust.address && (
                       <div className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
                         <MapPin className="w-3 h-3 text-slate-400" />
-                        <span>{cust.address}</span>
+                        <span>{td(cust.address)}</span>
                       </div>
                     )}
                     </div>
@@ -316,7 +319,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                   <div className="text-right shrink-0">
                     <div className="text-xs text-slate-400 font-semibold">{t('dues.totalDueLabel')}</div>
                     <div className={`text-lg font-extrabold ${isCleared ? 'text-[#10B981]' : 'text-amber-800'}`}>
-                      {formatTaka(cust.totalDue)}
+                      {fc(cust.totalDue)}
                     </div>
                   </div>
                 </div>
@@ -343,7 +346,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                             setSavingPhone(true);
                             try {
                               await onUpdatePhone(cust.id, waPhoneDraft);
-                              const url = buildBakiWhatsAppUrl(cust, shopContextForWa, waPhoneDraft);
+                              const url = buildBakiWhatsAppUrl(cust, shopContextForWa, waPhoneDraft, lang, td);
                               window.open(url, '_blank', 'noopener,noreferrer');
                               setWaPromptId(null);
                             } finally {
@@ -358,7 +361,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                       <button
                         type="button"
                         onClick={() => {
-                          const url = buildBakiWhatsAppUrl(cust, shopContextForWa, '');
+                          const url = buildBakiWhatsAppUrl(cust, shopContextForWa, '', lang, td);
                           window.open(url, '_blank', 'noopener,noreferrer');
                           setWaPromptId(null);
                         }}
@@ -381,7 +384,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 {cust.itemsNote && (
                   <div className="mt-3 p-2 rounded-xl bg-slate-50 border border-slate-100 text-xs text-slate-600">
                     <span className="font-semibold text-slate-700">{t('dues.recentItems')} </span>
-                    <span>{cust.itemsNote}</span>
+                    <span>{td(cust.itemsNote)}</span>
                   </div>
                 )}
 
@@ -389,7 +392,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                 <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-400 flex items-center gap-1">
                     <Clock className="w-3 h-3" />
-                    {t('dues.lastActivity', { date: cust.lastTransactionDate || 'N/A' })}
+                    {t('dues.lastActivity', { date: cust.lastTransactionDate ? fd(cust.lastTransactionDate, { short: true }) : (lang === 'bn' ? 'নেই' : 'N/A') })}
                   </span>
 
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -399,7 +402,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                           type="button"
                           onClick={() => {
                             if (cust.phone && cust.phone.trim()) {
-                              const url = buildBakiWhatsAppUrl(cust, shopContextForWa);
+                              const url = buildBakiWhatsAppUrl(cust, shopContextForWa, '', lang, td);
                               window.open(url, '_blank', 'noopener,noreferrer');
                             } else {
                               setWaPhoneDraft('');

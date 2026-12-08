@@ -1,9 +1,9 @@
 import React from 'react';
 import { X, Printer, MessageCircle, Copy } from 'lucide-react';
-import { formatTaka } from '../services/dokanApi';
 import { formatBdPhoneForWhatsApp } from '../utils/bakiRisk';
 import { hydrateTransactionForDisplay } from '../utils/calculations';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import BrandLogo from './BrandLogo';
 
@@ -16,24 +16,23 @@ export default function CashMemoModal({
   onClose,
   onCopied,
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const { td, fc, fq, fp, fn, fd, lpm } = useLocalize();
   const { profile } = useShopProfile();
   if (!isOpen || !transaction) return null;
 
-  const shopName = profile?.shop_name || shopInfo?.name || t('appName');
-  const shopPhone = profile?.phone || shopInfo?.contact || '';
-  const shopAddress = profile?.address || '';
+  const shopName = td(profile?.shop_name || shopInfo?.name || t('appName'));
+  const shopPhone = fp(profile?.phone || shopInfo?.contact || '');
+  const shopAddress = td(profile?.address || '');
   const shopLogoUrl = profile?.logo_url || '';
-  const bkashNumber = profile?.bkash_number || '';
-  const nagadNumber = profile?.nagad_number || '';
-  const memoFooter = profile?.memo_footer || '';
-  const memoId = String(transaction.id || '').slice(0, 8).toUpperCase() || 'MEMO';
-  const dateTime =
-    transaction.timestamp ||
-    (transaction.createdAt
-      ? new Date(transaction.createdAt).toLocaleString('en-GB')
-      : '');
-  const customerName = transaction.customer || 'Walk-in Customer';
+  const bkashNumber = fp(profile?.bkash_number || '');
+  const nagadNumber = fp(profile?.nagad_number || '');
+  const memoFooter = td(profile?.memo_footer || '');
+  const memoId = fn(String(transaction.id || '').slice(0, 8).toUpperCase() || 'MEMO');
+  const dateTime = transaction.createdAt
+    ? fd(transaction.createdAt, { includeTime: true })
+    : fn(transaction.timestamp || '');
+  const customerName = td(transaction.customer || (lang === 'bn' ? 'নগদ কাস্টমার' : 'Walk-in Customer'));
 
   const matchedCustomer = customers.find(
     (c) =>
@@ -47,19 +46,22 @@ export default function CashMemoModal({
   const lineItems =
     hydrated.items.length > 0
       ? hydrated.items.map((it) => ({
-          name: it.item_name || it.name || 'Item',
-          qty: `${it.quantity ?? 1} ${it.unit || ''}`.trim(),
+          name: td(it.item_name || it.name || (lang === 'bn' ? 'পণ্য' : 'Item')),
+          qty: fq(it.quantity ?? 1, it.unit || 'pcs'),
           total: Number(it.line_total ?? 0) || 0,
         }))
       : [
           {
-            name:
+            name: td(
               transaction.itemName ||
-              transaction.description ||
-              (transaction.type === 'baki_payment' ? 'Baki Payment' : 'Item'),
+                transaction.description ||
+                (transaction.type === 'baki_payment'
+                  ? (lang === 'bn' ? 'বাকি আদায়' : 'Baki Payment')
+                  : (lang === 'bn' ? 'পণ্য' : 'Item'))
+            ),
             qty: transaction.quantity
-              ? `${transaction.quantity} ${transaction.unit || ''}`.trim()
-              : '1',
+              ? fq(transaction.quantity, transaction.unit || 'pcs')
+              : fn(1),
             total: hydrated.totalBill,
           },
         ];
@@ -80,23 +82,23 @@ export default function CashMemoModal({
 
   const buildPlainTextMemo = () => {
     const itemLines = lineItems
-      .map((it, idx) => `${idx + 1}. ${it.name} (${it.qty}) — ৳${Math.round(it.total)}`)
+      .map((it, idx) => `${fn(idx + 1)}. ${it.name} (${it.qty}) — ${fc(it.total)}`)
       .join('\n');
     return [
       `🧾 *${shopName}* — ${t('memo.title')}`,
       shopAddress ? shopAddress : null,
-      shopPhone ? `Tel: ${shopPhone}` : null,
-      `Memo #${memoId} | ${dateTime}`,
+      shopPhone ? `${lang === 'bn' ? 'মোবাইল' : 'Tel'}: ${shopPhone}` : null,
+      `${t('memo.memoNo', { id: memoId })} | ${dateTime}`,
       `${t('memo.customer')}: ${customerName}`,
       `----------------------------`,
       itemLines,
       `----------------------------`,
-      `${t('memo.totalBill')}: ৳${Math.round(totalBill)}`,
-      `${t('memo.paid', { method: transaction.paymentMethod || 'Cash' })}: ৳${Math.round(paidAmt)}`,
-      `${t('memo.remainingDue')}: ৳${Math.round(dueAmt)}`,
-      `Status: ${stampText}`,
-      bkashNumber ? `bKash: ${bkashNumber}` : null,
-      nagadNumber ? `Nagad: ${nagadNumber}` : null,
+      `${t('memo.totalBill')}: ${fc(totalBill)}`,
+      `${t('memo.paid', { method: lpm(transaction.paymentMethod || 'Cash') })}: ${fc(paidAmt)}`,
+      `${t('memo.remainingDue')}: ${fc(dueAmt)}`,
+      `${lang === 'bn' ? 'অবস্থা' : 'Status'}: ${stampText}`,
+      bkashNumber ? `${lang === 'bn' ? 'বিকাশ' : 'bKash'}: ${bkashNumber}` : null,
+      nagadNumber ? `${lang === 'bn' ? 'নগদ' : 'Nagad'}: ${nagadNumber}` : null,
       ``,
       memoFooter || t('memo.poweredBy'),
     ]
@@ -206,7 +208,7 @@ export default function CashMemoModal({
                     <td className="py-1.5 font-medium text-slate-800 pr-2">{it.name}</td>
                     <td className="py-1.5 text-center text-slate-600 whitespace-nowrap">{it.qty}</td>
                     <td className="py-1.5 text-right font-bold text-slate-800 whitespace-nowrap">
-                      {formatTaka(it.total)}
+                      {fc(it.total)}
                     </td>
                   </tr>
                 ))}
@@ -218,16 +220,16 @@ export default function CashMemoModal({
           <div className="space-y-1.5 text-xs">
             <div className="flex items-center justify-between text-slate-600">
               <span>{t('memo.totalBill')}</span>
-              <span className="font-bold text-slate-900 text-sm">{formatTaka(totalBill)}</span>
+              <span className="font-bold text-slate-900 text-sm">{fc(totalBill)}</span>
             </div>
             <div className="flex items-center justify-between text-slate-600">
-              <span>{t('memo.paid', { method: transaction.paymentMethod || 'Cash' })}</span>
-              <span className="font-semibold text-emerald-700">{formatTaka(paidAmt)}</span>
+              <span>{t('memo.paid', { method: lpm(transaction.paymentMethod || 'Cash') })}</span>
+              <span className="font-semibold text-emerald-700">{fc(paidAmt)}</span>
             </div>
             <div className="flex items-center justify-between pt-1 border-t border-slate-100">
               <span className="font-semibold text-slate-700">{t('memo.remainingDue')}</span>
               <span className={`font-extrabold ${dueAmt > 0 ? 'text-rose-600' : 'text-slate-600'}`}>
-                {formatTaka(dueAmt)}
+                {fc(dueAmt)}
               </span>
             </div>
           </div>
@@ -236,8 +238,8 @@ export default function CashMemoModal({
           <div className="pt-3 border-t border-dashed border-slate-300 text-center space-y-1">
             {(bkashNumber || nagadNumber) && (
               <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-semibold text-slate-600">
-                {bkashNumber && <span>bKash: {bkashNumber}</span>}
-                {nagadNumber && <span>Nagad: {nagadNumber}</span>}
+                {bkashNumber && <span>{lang === 'bn' ? 'বিকাশ' : 'bKash'}: {bkashNumber}</span>}
+                {nagadNumber && <span>{lang === 'bn' ? 'নগদ' : 'Nagad'}: {nagadNumber}</span>}
               </div>
             )}
             {memoFooter && (

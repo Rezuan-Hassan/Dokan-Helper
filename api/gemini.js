@@ -850,6 +850,7 @@ GUIDELINES:
       shopContext = {},
       modelId = 'gemini-3.5-flash-lite',
       provider: requestedProvider = 'google',
+      lang = 'en',
     } = payload || {};
 
     if (!message || !String(message).trim()) {
@@ -873,14 +874,15 @@ ${JSON.stringify(shopContext, null, 2)}
 RECENT CONVERSATION HISTORY:
 ${formattedHistory || '(New conversation)'}
 
-CURRENT USER MESSAGE:
+CURRENT USER MESSAGE (UI Language Mode: ${lang === 'bn' ? 'Pure Bangla (বাংলা)' : 'English'}):
 "${String(message).trim()}"
 
-STRICT 3-WAY LANGUAGE MIRRORING & TONE RULES (CRITICAL):
-- Detect the exact script and language of CURRENT USER MESSAGE:
-  1. If the user writes in **Bangla script (বাংলা)**: Reply 100% in natural, conversational **Bangla script** (e.g., "জি ভাই, রহিম সাহেবের নামে ৩০০ টাকা বাকি লিখে রেখেছি—নিচে যাচাই করে কনফার্ম করে দিন।").
-  2. If the user writes in **Banglish (Romanized Bengali, e.g., "ajke koto bikri hoise?")**: Reply 100% in natural, friendly **Banglish** (e.g., "Ajke mot 1,250 taka bikri hoyeche bhai! Cash ashche 950 taka ar baki 300 taka."). NEVER switch to Bangla script or pure English when the user writes in Banglish.
-  3. If the user writes in **English**: Reply 100% in clear, natural **English**.
+STRICT LANGUAGE & TONE RULES (CRITICAL):
+- UI Language Mode is "${lang}".
+  1. If UI Language Mode is "bn" (Bangla), reply 100% in natural, conversational **Bangla script (বাংলা)** with Bangla digits (০-৯) — UNLESS the user explicitly wrote in Romanized Banglish, in which case mirror Banglish.
+  2. If UI Language Mode is "en" (English) and user writes in English, reply 100% in clear, natural **English**.
+  3. If the user writes in **Bangla script (বাংলা)**, ALWAYS reply 100% in natural **Bangla script**.
+  4. If the user writes in **Banglish (Romanized Bengali, e.g., "ajke koto bikri hoise?")**, reply 100% in natural, friendly **Banglish**.
 - Mirror the user's vibe and energy: if casual/friendly ("bhai", "dokan er ki obostha"), respond warmly like a trusted shop manager (using ${ownerName || 'their name'} naturally when appropriate, without overdoing it). If brief/formal ("Show today's profit margin"), respond concisely and professionally.
 - CRITICAL HITL RULE: When "mode" === "action", NEVER say "সফলভাবে যোগ করা হয়েছে" or "Saved/Added to database" because the database is NOT updated until the user clicks Confirm. Phrase pending actions naturally as ready to review & confirm below.
 - ENTITY NAME STANDARDIZATION FOR DATABASE CONSISTENCY (CRITICAL):
@@ -1251,6 +1253,79 @@ Return strictly a valid JSON object:
         success: false,
         fallback: true,
         error: err.message || 'Audio transcription failed',
+      });
+    }
+  }
+
+  // ==========================================================================
+  // ACTION 8: translate_batch (Dynamic Product/Customer/Expense Localization)
+  // ==========================================================================
+  if (action === 'translate_batch') {
+    const { texts = [], targetLang = 'bn' } = payload || {};
+    const list = Array.isArray(texts)
+      ? Array.from(new Set(texts.map((t) => String(t || '').trim()).filter(Boolean))).slice(0, 50)
+      : [];
+
+    if (list.length === 0) {
+      return sendJson(res, 200, { success: true, translations: {} });
+    }
+    if (!hasGemini) {
+      return sendJson(res, 200, {
+        success: false,
+        fallback: true,
+        translations: {},
+      });
+    }
+
+    const isTargetBn = String(targetLang || 'bn').toLowerCase() === 'bn';
+    const prompt = isTargetBn
+      ? `You are a Bangladeshi retail grocery & accounting translator.
+Translate or naturally transliterate each string into pure, natural Bangladeshi Bangla script (বাংলা).
+Rules:
+- For grocery/retail products, brands, and expense descriptions: use natural Bangladeshi Bangla (e.g., "Mustard Oil" -> "সরিষার তেল", "Miniket Rice" -> "মিনিকেট চাল", "Shop Rent" -> "দোকান ভাড়া", "Ispahani Tea" -> "ইস্পাহানি চা").
+- For person/customer/shop names: transliterate phonetically into natural Bangla script (e.g., "Rakibul Islam" -> "রকিবুল ইসলাম", "Bismillah Enterprise" -> "বিসমিল্লাহ এন্টারপ্রাইজ").
+- Convert any digits to Bangla digits (০-৯) if appropriate, or keep numbers clean.
+- NEVER leave English/Latin letters in the Bangla output.
+- Return strictly a valid JSON object mapping each exact input string to its translated Bangla string:
+{"translations": {"exact input": "বাংলা অনুবাদ"}}
+
+Inputs:
+${JSON.stringify(list)}`
+      : `You are a Bangladeshi retail grocery & accounting translator.
+Translate or naturally transliterate each string into clean, natural English.
+Rules:
+- For grocery/retail products, brands, and expense descriptions: use clean English (e.g., "মিনিকেট চাল" -> "Miniket Rice", "সরিষার তেল" -> "Mustard Oil", "দোকান ভাড়া" -> "Shop Rent").
+- For person/customer/shop names: transliterate phonetically into clean Title Case English (e.g., "রকিবুল ইসলাম" -> "Rakibul Islam").
+- Convert any Bangla digits (০-৯) to standard ASCII digits (0-9).
+- Return strictly a valid JSON object mapping each exact input string to its English string:
+{"translations": {"exact input": "English translation"}}
+
+Inputs:
+${JSON.stringify(list)}`;
+
+    try {
+      const { text: rawText, provider } = await callGoogleCascade(
+        ai,
+        prompt,
+        0.1,
+        ['gemini-3.5-flash-lite', 'gemma-4-31b-it']
+      );
+      const parsed = extractJson(rawText);
+      const map = parsed?.translations && typeof parsed.translations === 'object'
+        ? parsed.translations
+        : (parsed && typeof parsed === 'object' ? parsed : {});
+      return sendJson(res, 200, {
+        success: true,
+        provider,
+        translations: map,
+      });
+    } catch (err) {
+      console.warn('translate_batch failed:', err.message);
+      return sendJson(res, 200, {
+        success: false,
+        fallback: true,
+        translations: {},
+        error: err.message || 'Batch translation failed',
       });
     }
   }

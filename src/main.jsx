@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { LanguageProvider } from './i18n/LanguageContext.jsx';
+import { DynamicTranslationProvider } from './context/DynamicTranslationContext.jsx';
 import './index.css';
 
 // Recover cleanly from stale chunk/dynamic import errors after deployments (single reload guard)
@@ -53,7 +54,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
       <LanguageProvider>
-        <App />
+        <DynamicTranslationProvider>
+          <App />
+        </DynamicTranslationProvider>
       </LanguageProvider>
     </ErrorBoundary>
   </React.StrictMode>,

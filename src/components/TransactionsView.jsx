@@ -8,12 +8,14 @@ import {
   TrendingDown,
   Receipt,
 } from 'lucide-react';
-import { formatTaka, exportTransactionsCsv } from '../services/dokanApi';
+import { exportTransactionsCsv } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { getTransactionIconMeta, CustomerAvatar } from '../utils/productIconMapper';
 
 export default function TransactionsView({ state, onViewCashMemo }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const { td, fc, fn, fd, lpm } = useLocalize();
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
@@ -25,7 +27,9 @@ export default function TransactionsView({ state, onViewCashMemo }) {
     const matchesSearch =
       !search.trim() ||
       tx.description.toLowerCase().includes(search.toLowerCase()) ||
+      String(td(tx.description) || '').toLowerCase().includes(search.toLowerCase()) ||
       (tx.customer && tx.customer.toLowerCase().includes(search.toLowerCase())) ||
+      (tx.customer && String(td(tx.customer) || '').toLowerCase().includes(search.toLowerCase())) ||
       (tx.paymentMethod && tx.paymentMethod.toLowerCase().includes(search.toLowerCase()));
 
     const matchesType = filterType === 'all' || tx.type === filterType;
@@ -90,7 +94,7 @@ export default function TransactionsView({ state, onViewCashMemo }) {
               {t('dashboard.todaySales')}
             </div>
             <div className="text-2xl font-extrabold text-slate-900 mt-1">
-              {formatTaka(totalSalesRecorded)}
+              {fc(totalSalesRecorded)}
             </div>
           </div>
           <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
@@ -104,7 +108,7 @@ export default function TransactionsView({ state, onViewCashMemo }) {
               {t('dashboard.todayExpenses')}
             </div>
             <div className="text-2xl font-extrabold text-slate-900 mt-1">
-              {formatTaka(totalExpensesRecorded)}
+              {fc(totalExpensesRecorded)}
             </div>
           </div>
           <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
@@ -118,7 +122,7 @@ export default function TransactionsView({ state, onViewCashMemo }) {
               {t('transactions.title')}
             </div>
             <div className="text-2xl font-extrabold text-slate-900 mt-1">
-              {transactions.length}
+              {fn(transactions.length)}
             </div>
           </div>
           <div className="w-10 h-10 rounded-full bg-sky-100 text-sky-600 flex items-center justify-center">
@@ -214,7 +218,7 @@ export default function TransactionsView({ state, onViewCashMemo }) {
                   return (
                   <tr key={tx.id} className="hover:bg-[#F8FAF9] transition">
                     <td className="py-3 px-3 text-slate-400 text-[11px] whitespace-nowrap">
-                      {tx.timestamp}
+                      {tx.createdAt ? fd(tx.createdAt, { includeTime: true }) : fn(tx.timestamp)}
                     </td>
                     <td className="py-3 px-3">
                       <span
@@ -240,17 +244,17 @@ export default function TransactionsView({ state, onViewCashMemo }) {
                         <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${badgeClass}`}>
                           <TxIcon className="w-3.5 h-3.5" />
                         </div>
-                        <div className="font-semibold text-slate-800">{tx.description}</div>
+                        <div className="font-semibold text-slate-800">{td(tx.itemName || tx.description)}</div>
                       </div>
                     </td>
                     <td className="py-3 px-3 text-slate-600 font-medium">
                       {tx.customer && tx.customer !== 'Walk-in Customer' ? (
                         <div className="flex items-center gap-2">
                           <CustomerAvatar name={tx.customer} size="sm" />
-                          <span>{tx.customer}</span>
+                          <span>{td(tx.customer)}</span>
                         </div>
                       ) : (
-                        <span>{tx.customer || '—'}</span>
+                        <span>{tx.customer ? td(tx.customer) : (lang === 'bn' ? 'নগদ কাস্টমার' : '—')}</span>
                       )}
                     </td>
                     <td className="py-3 px-3">
@@ -259,7 +263,7 @@ export default function TransactionsView({ state, onViewCashMemo }) {
                           tx.paymentMethod
                         )}`}
                       >
-                        {tx.paymentMethod}
+                        {lpm(tx.paymentMethod)}
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
@@ -273,7 +277,7 @@ export default function TransactionsView({ state, onViewCashMemo }) {
                         }`}
                       >
                         {tx.type === 'expense' ? '-' : '+'}
-                        {formatTaka(tx.amount)}
+                        {fc(tx.amount)}
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right">

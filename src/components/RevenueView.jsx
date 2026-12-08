@@ -20,11 +20,13 @@ import {
   ResponsiveContainer,
   Legend
 } from 'recharts';
-import { formatTaka, exportToCsvWithBom } from '../services/dokanApi';
+import { exportToCsvWithBom } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 
 function CustomTooltip({ active, payload, label }) {
+  const { fc } = useLocalize();
   if (active && payload && payload.length) {
     return (
       <div className="p-3 bg-white/95 backdrop-blur-xl border border-slate-200/90 rounded-2xl shadow-xl text-xs space-y-1.5 min-w-[140px]">
@@ -35,7 +37,7 @@ function CustomTooltip({ active, payload, label }) {
               <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
               {entry.name}:
             </span>
-            <span className="font-bold text-slate-800">{formatTaka(entry.value)}</span>
+            <span className="font-bold text-slate-800">{fc(entry.value)}</span>
           </div>
         ))}
       </div>
@@ -45,7 +47,8 @@ function CustomTooltip({ active, payload, label }) {
 }
 
 export default function RevenueView({ state }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
+  const { td, fc, fn, fnum, fd, lu, lpm } = useLocalize();
   const [timeframe, setTimeframe] = useState('7d'); // 'today' | '7d' | 'month' | 'all'
   const [chartType, setChartType] = useState('area');
 
@@ -122,8 +125,8 @@ export default function RevenueView({ state }) {
       const key = tx.dateKey || 'Unknown';
       if (!byDate.has(key)) {
         const label = key !== 'Unknown'
-          ? new Date(`${key}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-          : 'Unknown';
+          ? fd(`${key}T00:00:00`, { short: true })
+          : (lang === 'bn' ? 'অজানা' : 'Unknown');
         byDate.set(key, { dateKey: key, label, revenue: 0, costs: 0 });
       }
       const bucket = byDate.get(key);
@@ -136,7 +139,7 @@ export default function RevenueView({ state }) {
     }
 
     return Array.from(byDate.values()).sort((a, b) => a.dateKey.localeCompare(b.dateKey));
-  }, [filteredTransactions]);
+  }, [filteredTransactions, fd, lang]);
 
   // Payment Method Breakdown (Cash, bKash, Nagad, Baki / Credit)
   const paymentBreakdown = useMemo(() => {
@@ -275,7 +278,7 @@ export default function RevenueView({ state }) {
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-extrabold text-slate-900 mt-2">{formatTaka(metrics.grossRevenue)}</div>
+          <div className="text-2xl font-extrabold text-slate-900 mt-2">{fc(metrics.grossRevenue)}</div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass">
@@ -285,7 +288,7 @@ export default function RevenueView({ state }) {
               <DollarSign className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-extrabold text-[#059669] mt-2">{formatTaka(metrics.collectedMoney)}</div>
+          <div className="text-2xl font-extrabold text-[#059669] mt-2">{fc(metrics.collectedMoney)}</div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass">
@@ -295,7 +298,7 @@ export default function RevenueView({ state }) {
               <TrendingDown className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-extrabold text-rose-600 mt-2">{formatTaka(metrics.totalCosts)}</div>
+          <div className="text-2xl font-extrabold text-rose-600 mt-2">{fc(metrics.totalCosts)}</div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass">
@@ -307,12 +310,12 @@ export default function RevenueView({ state }) {
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className={`text-2xl font-extrabold ${metrics.netProfit >= 0 ? 'text-[#059669]' : 'text-rose-600'}`}>
-              {formatTaka(metrics.netProfit)}
+              {fc(metrics.netProfit)}
             </span>
             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
               metrics.netProfit >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
             }`}>
-              {metrics.profitMargin}%
+              {fn(metrics.profitMargin)}%
             </span>
           </div>
         </div>
@@ -363,20 +366,20 @@ export default function RevenueView({ state }) {
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis dataKey="label" stroke="#94A3B8" fontSize={11} tickLine={false} />
-                    <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `৳${val}`} />
+                    <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(val) => `৳${fn(val)}`} />
                     <Tooltip content={<CustomTooltip />} />
-                    <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#10B981" strokeWidth={2} fillOpacity={1} fill="url(#revGrad)" />
-                    <Area type="monotone" dataKey="costs" name="Costs" stroke="#FB7185" strokeWidth={1.5} fillOpacity={1} fill="url(#costGrad)" />
+                    <Area type="monotone" dataKey="revenue" name={t('dashboard.salesLabel')} stroke="#10B981" strokeWidth={2} fillOpacity={1} fill="url(#revGrad)" />
+                    <Area type="monotone" dataKey="costs" name={t('dashboard.expensesLabel')} stroke="#FB7185" strokeWidth={1.5} fillOpacity={1} fill="url(#costGrad)" />
                   </AreaChart>
                 ) : (
                   <BarChart data={trendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis dataKey="label" stroke="#94A3B8" fontSize={11} tickLine={false} />
-                    <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} tickFormatter={(val) => `৳${val}`} />
+                    <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} tickFormatter={(val) => `৳${fn(val)}`} />
                     <Tooltip content={<CustomTooltip />} />
                     <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                    <Bar dataKey="revenue" name="Revenue" fill="#10B981" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="costs" name="Costs" fill="#FB7185" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="revenue" name={t('dashboard.salesLabel')} fill="#10B981" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="costs" name={t('dashboard.expensesLabel')} fill="#FB7185" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 )}
               </ResponsiveContainer>
@@ -395,8 +398,8 @@ export default function RevenueView({ state }) {
             {paymentBreakdown.map((pm) => (
               <div key={pm.method} className="p-3 rounded-xl bg-[#F8FAF9] border border-[#E8EFEC] space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-700">{pm.method}</span>
-                  <span className="font-extrabold text-slate-900">{formatTaka(pm.amount)}</span>
+                  <span className="font-bold text-slate-700">{lpm(pm.method)}</span>
+                  <span className="font-extrabold text-slate-900">{fc(pm.amount)}</span>
                 </div>
                 <div className="w-full h-1.5 bg-slate-200/70 rounded-full overflow-hidden">
                   <div
@@ -404,7 +407,7 @@ export default function RevenueView({ state }) {
                     style={{ width: `${pm.pct}%` }}
                   />
                 </div>
-                <div className="text-[10px] text-slate-400 text-right">{pm.pct}%</div>
+                <div className="text-[10px] text-slate-400 text-right">{fn(pm.pct)}%</div>
               </div>
             ))}
           </div>
@@ -437,13 +440,13 @@ export default function RevenueView({ state }) {
               ) : (
                 topItems.map((item, idx) => (
                   <tr key={item.name} className="hover:bg-slate-50/60 transition">
-                    <td className="py-2.5 px-3 font-bold text-slate-400">{idx + 1}</td>
-                    <td className="py-2.5 px-3 font-semibold text-slate-800">{item.name}</td>
+                    <td className="py-2.5 px-3 font-bold text-slate-400">{fn(idx + 1)}</td>
+                    <td className="py-2.5 px-3 font-semibold text-slate-800">{td(item.name)}</td>
                     <td className="py-2.5 px-3 text-slate-600">
-                      {item.unitsSold} {item.unit}
+                      {fnum(item.unitsSold)} {lu(item.unit)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-extrabold text-brand-700">
-                      {formatTaka(item.totalRevenue)}
+                      {fc(item.totalRevenue)}
                     </td>
                   </tr>
                 ))

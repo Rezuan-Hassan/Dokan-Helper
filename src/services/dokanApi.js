@@ -1441,6 +1441,7 @@ export async function sendAssistantChat({
   shopProfile = null,
   modelId = 'gemini-3.5-flash-lite',
   provider = 'google',
+  lang = 'en',
 }) {
   if (!message || !message.trim()) {
     throw new Error('Message cannot be empty');
@@ -1503,6 +1504,7 @@ export async function sendAssistantChat({
           shopContext,
           modelId,
           provider,
+          lang,
         },
       }),
     });
