@@ -137,7 +137,11 @@ export function getProductIconMeta(productName = '', category = '') {
 }
 
 export function ProductBadgeIcon({ name = '', category = '', size = 'md' }) {
-  const { Icon, badgeClass } = getProductIconMeta(name, category);
+  const meta = getProductIconMeta(name, category);
+  const Icon = meta?.Icon;
+  const SafeIcon =
+    Icon && (typeof Icon === 'function' || typeof Icon === 'object') ? Icon : Package;
+  const badgeClass = meta?.badgeClass || FALLBACK_PALETTES[0];
   const sizeCls =
     size === 'sm'
       ? 'w-7 h-7'
@@ -155,7 +159,7 @@ export function ProductBadgeIcon({ name = '', category = '', size = 'md' }) {
     <div
       className={`${sizeCls} rounded-full flex items-center justify-center shrink-0 ${badgeClass}`}
     >
-      <Icon className={iconCls} />
+      <SafeIcon className={iconCls} />
     </div>
   );
 }
