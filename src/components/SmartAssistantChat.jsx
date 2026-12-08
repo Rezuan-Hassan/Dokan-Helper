@@ -378,6 +378,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
         onLogPurchaseExpenseChange={(val) => setDraft(prev => ({ ...prev, logPurchaseExpense: val }))}
         disabled={isLocked}
         showItems={draft.type !== 'baki_payment' && draft.type !== 'expense'}
+        customersList={bakiList}
         inventoryList={inventoryList}
       />
 

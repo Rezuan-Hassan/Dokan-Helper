@@ -364,6 +364,7 @@ export default function HitlConfirmationModal({
             onLogPurchaseExpenseChange={(val) => handleChange('logPurchaseExpense', val)}
             showItems={formData.type !== 'baki_payment' && formData.type !== 'expense'}
             inventoryList={inventoryList}
+            customersList={bakiList}
           />
 
           {/* Actions */}

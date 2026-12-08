@@ -30,6 +30,8 @@ import {
   formatBdPhoneForWhatsApp,
 } from '../utils/bakiRisk';
 import { confirmTransaction, normalizeBengaliNumerals } from '../services/dokanApi';
+import CustomerSuggestDropdown from './CustomerSuggestDropdown';
+import { buildCustomerDirectory, findMatchingCustomers } from '../utils/customerMatch';
 
 function getSwitchableUnits(baseUnit = 'pcs') {
   const family = getUnitFamily(baseUnit);
@@ -63,33 +65,15 @@ export default function SellProduct({
     [state?.transactions]
   );
 
-  // Merge existing customers from Dues + recent transactions for quick-fill chips
-  const quickCustomers = useMemo(() => {
-    const map = new Map();
-    duesCustomers.forEach((c) => {
-      const name = String(c.customerName ?? c.name ?? '').trim();
-      if (!name) return;
-      map.set(name.toLowerCase(), {
-        id: c.id,
-        name,
-        phone: String(c.phone ?? c.customer_phone ?? '').trim(),
-        previousDue: Number(c.totalDue ?? c.total_due ?? 0) || 0,
-      });
-    });
-    recentTransactions.slice(0, 30).forEach((tx) => {
-      const name = String(tx.customer ?? tx.customerName ?? '').trim();
-      if (!name || name.toLowerCase() === 'walk-in customer') return;
-      if (!map.has(name.toLowerCase())) {
-        map.set(name.toLowerCase(), {
-          id: tx.customerId || `tx-${name}`,
-          name,
-          phone: String(tx.customerPhone || '').trim(),
-          previousDue: 0,
-        });
-      }
-    });
-    return Array.from(map.values()).slice(0, 8);
-  }, [duesCustomers, recentTransactions]);
+  // Silent in-memory deduplicated customer directory (only queried while typing)
+  const customerDirectory = useMemo(
+    () => buildCustomerDirectory(duesCustomers, recentTransactions),
+    [duesCustomers, recentTransactions]
+  );
+
+  const [activeSuggestField, setActiveSuggestField] = useState(null); // 'name' | 'phone' | null
+  const [suggestActiveIdx, setSuggestActiveIdx] = useState(-1);
+  const [justSelectedCustomer, setJustSelectedCustomer] = useState(false);
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -968,124 +952,172 @@ export default function SellProduct({
                 )}
               </div>
 
-              {/* Always-Accessible Customer Details Card */}
-              <div className="rounded-xl border border-[#E2EBE7] bg-white p-3.5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#054437] flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5" />
-                    {t('sell.customerDetailsTitle')}
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      isDueSale
-                        ? 'bg-rose-100 text-rose-700'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {isDueSale ? t('sell.requiredBadge') : t('sell.optionalBadge')}
-                  </span>
-                </div>
+              {/* Always-Accessible Customer Details Card (clean minimal inputs + type-to-match) */}
+              {(() => {
+                const activeQuery =
+                  activeSuggestField === 'name'
+                    ? customerName
+                    : activeSuggestField === 'phone'
+                    ? customerPhone
+                    : '';
+                const customerMatches =
+                  activeSuggestField && !justSelectedCustomer
+                    ? findMatchingCustomers(activeQuery, customerDirectory, td, 5)
+                    : [];
 
-                {/* Quick-Select Existing Customers */}
-                {quickCustomers.length > 0 && (
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-semibold text-slate-500 block">
-                      {t('sell.quickCustomers')}:
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {quickCustomers.map((cust) => (
-                        <button
-                          key={cust.id}
-                          type="button"
-                          onClick={() => {
-                            setCustomerName(cust.name);
-                            setCustomerPhone(cust.phone);
-                            setSelectedPrevDue(cust.previousDue || 0);
+                const handleSelectCustomer = (cust) => {
+                  setCustomerName(cust.name || '');
+                  setCustomerPhone(cust.phone || '');
+                  if (cust.address && !customerNote.trim()) {
+                    setCustomerNote(cust.address);
+                  }
+                  setSelectedPrevDue(cust.previousDue || 0);
+                  setJustSelectedCustomer(true);
+                  setActiveSuggestField(null);
+                  setSuggestActiveIdx(-1);
+                  setErrorMsg('');
+                };
+
+                const handleSuggestKeyDown = (e) => {
+                  if (customerMatches.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setSuggestActiveIdx((prev) =>
+                      prev < customerMatches.length - 1 ? prev + 1 : 0
+                    );
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setSuggestActiveIdx((prev) =>
+                      prev > 0 ? prev - 1 : customerMatches.length - 1
+                    );
+                  } else if (e.key === 'Enter' && suggestActiveIdx >= 0) {
+                    e.preventDefault();
+                    handleSelectCustomer(customerMatches[suggestActiveIdx]);
+                  } else if (e.key === 'Escape') {
+                    setActiveSuggestField(null);
+                    setSuggestActiveIdx(-1);
+                  }
+                };
+
+                return (
+                  <div className="rounded-xl border border-[#E2EBE7] bg-white p-3.5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#054437] flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5" />
+                        {t('sell.customerDetailsTitle')}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          isDueSale
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {isDueSale ? t('sell.requiredBadge') : t('sell.optionalBadge')}
+                      </span>
+                    </div>
+
+                    {selectedPrevDue > 0 && (
+                      <div className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                        {t('sell.previousDue')}: {fc(selectedPrevDue)}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="relative">
+                        <label className="text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
+                          <User className="w-3 h-3" />
+                          {t('sell.customerName')}
+                          {isDueSale && <span className="text-rose-600">*</span>}
+                        </label>
+                        <input
+                          ref={nameInputRef}
+                          type="text"
+                          autoComplete="off"
+                          value={customerName}
+                          onFocus={() => setActiveSuggestField('name')}
+                          onBlur={() => setActiveSuggestField(null)}
+                          onKeyDown={handleSuggestKeyDown}
+                          onChange={(e) => {
+                            setCustomerName(e.target.value);
+                            setSelectedPrevDue(0);
+                            setJustSelectedCustomer(false);
+                            setActiveSuggestField('name');
+                            setSuggestActiveIdx(-1);
                             setErrorMsg('');
                           }}
-                          className="px-2.5 py-1 rounded-full bg-[#F4F7F6] border border-[#E2EBE7] hover:border-[#10B981] text-[11px] font-semibold text-slate-700 transition"
-                        >
-                          {td(cust.name)}
-                          {cust.phone ? ` (${fp(cust.phone)})` : ''}
-                        </button>
-                      ))}
+                          placeholder={t('sell.customerNamePlaceholder')}
+                          className={`w-full px-3 py-2 rounded-xl bg-[#F4F7F6] border text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#10B981] ${
+                            isDueSale && !customerName.trim()
+                              ? 'border-rose-300'
+                              : 'border-[#E2EBE7]'
+                          }`}
+                        />
+                        <CustomerSuggestDropdown
+                          isOpen={activeSuggestField === 'name'}
+                          matches={customerMatches}
+                          activeIndex={suggestActiveIdx}
+                          onSelect={handleSelectCustomer}
+                        />
+                      </div>
+
+                      <div className="relative">
+                        <label className="text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
+                          <Phone className="w-3 h-3" />
+                          {t('sell.customerPhone')}
+                          {isDueSale && <span className="text-rose-600">*</span>}
+                        </label>
+                        <input
+                          ref={phoneInputRef}
+                          type="tel"
+                          autoComplete="off"
+                          value={customerPhone}
+                          onFocus={() => setActiveSuggestField('phone')}
+                          onBlur={() => setActiveSuggestField(null)}
+                          onKeyDown={handleSuggestKeyDown}
+                          onChange={(e) => {
+                            setCustomerPhone(e.target.value);
+                            setJustSelectedCustomer(false);
+                            setActiveSuggestField('phone');
+                            setSuggestActiveIdx(-1);
+                            setErrorMsg('');
+                          }}
+                          placeholder={t('sell.customerPhonePlaceholder')}
+                          className={`w-full px-3 py-2 rounded-xl bg-[#F4F7F6] border text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#10B981] ${
+                            isDueSale &&
+                            !isValidBdPhone(normalizeBdPhone(normalizeBengaliNumerals(customerPhone)))
+                              ? 'border-rose-300'
+                              : 'border-[#E2EBE7]'
+                          }`}
+                        />
+                        <CustomerSuggestDropdown
+                          isOpen={activeSuggestField === 'phone'}
+                          matches={customerMatches}
+                          activeIndex={suggestActiveIdx}
+                          onSelect={handleSelectCustomer}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
+                        <MapPin className="w-3 h-3" />
+                        {t('sell.customerNote')}{' '}
+                        <span className="text-[10px] font-normal text-slate-400">
+                          ({t('sell.optionalBadge')})
+                        </span>
+                      </label>
+                      <input
+                        type="text"
+                        value={customerNote}
+                        onChange={(e) => setCustomerNote(e.target.value)}
+                        placeholder={t('sell.customerNotePlaceholder')}
+                        className="w-full px-3 py-2 rounded-xl bg-[#F4F7F6] border border-[#E2EBE7] text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#10B981]"
+                      />
                     </div>
                   </div>
-                )}
-
-                {selectedPrevDue > 0 && (
-                  <div className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                    {t('sell.previousDue')}: {fc(selectedPrevDue)}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
-                      <User className="w-3 h-3" />
-                      {t('sell.customerName')}
-                      {isDueSale && <span className="text-rose-600">*</span>}
-                    </label>
-                    <input
-                      ref={nameInputRef}
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => {
-                        setCustomerName(e.target.value);
-                        setSelectedPrevDue(0);
-                        setErrorMsg('');
-                      }}
-                      placeholder={t('sell.customerNamePlaceholder')}
-                      className={`w-full px-3 py-2 rounded-xl bg-[#F4F7F6] border text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#10B981] ${
-                        isDueSale && !customerName.trim()
-                          ? 'border-rose-300'
-                          : 'border-[#E2EBE7]'
-                      }`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
-                      <Phone className="w-3 h-3" />
-                      {t('sell.customerPhone')}
-                      {isDueSale && <span className="text-rose-600">*</span>}
-                    </label>
-                    <input
-                      ref={phoneInputRef}
-                      type="tel"
-                      value={customerPhone}
-                      onChange={(e) => {
-                        setCustomerPhone(e.target.value);
-                        setErrorMsg('');
-                      }}
-                      placeholder={t('sell.customerPhonePlaceholder')}
-                      className={`w-full px-3 py-2 rounded-xl bg-[#F4F7F6] border text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#10B981] ${
-                        isDueSale &&
-                        !isValidBdPhone(normalizeBdPhone(normalizeBengaliNumerals(customerPhone)))
-                          ? 'border-rose-300'
-                          : 'border-[#E2EBE7]'
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
-                    <MapPin className="w-3 h-3" />
-                    {t('sell.customerNote')}{' '}
-                    <span className="text-[10px] font-normal text-slate-400">
-                      ({t('sell.optionalBadge')})
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    value={customerNote}
-                    onChange={(e) => setCustomerNote(e.target.value)}
-                    placeholder={t('sell.customerNotePlaceholder')}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F4F7F6] border border-[#E2EBE7] text-xs text-slate-800 focus:bg-white focus:outline-none focus:border-[#10B981]"
-                  />
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Validation Error */}
               {errorMsg && (

@@ -23,6 +23,8 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { CustomerAvatar } from '../utils/productIconMapper';
+import CustomerSuggestDropdown from './CustomerSuggestDropdown';
+import { buildCustomerDirectory, findMatchingCustomers } from '../utils/customerMatch';
 
 export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
   const { t, lang } = useLanguage();
@@ -42,6 +44,14 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
     amount: '',
     itemsNote: ''
   });
+  const [bakiSuggestField, setBakiSuggestField] = useState(null); // 'name' | 'phone' | null
+  const [bakiSuggestIdx, setBakiSuggestIdx] = useState(-1);
+  const [bakiJustSelected, setBakiJustSelected] = useState(false);
+
+  const bakiDirectory = React.useMemo(
+    () => buildCustomerDirectory(state.customersBaki || [], state.transactions || []),
+    [state.customersBaki, state.transactions]
+  );
 
   const totalOutstanding = state.customersBaki
     .filter(c => c.status !== 'paid')
@@ -452,52 +462,117 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
             </p>
 
             <form onSubmit={handleCreateBaki} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  {t('dues.customerNameLabel')}
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder={t('dues.customerNamePh')}
-                  value={newBakiForm.customerName}
-                  onChange={(e) => {
-                    const cn = e.target.value;
-                    const match = state.customersBaki.find(
-                      (c) => c.customerName && c.customerName.toLowerCase() === cn.trim().toLowerCase()
-                    );
-                    setNewBakiForm((prev) => ({
-                      ...prev,
-                      customerName: cn,
-                      phone: match?.phone ? match.phone : prev.phone,
-                    }));
-                  }}
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-[#10B981]"
-                />
-              </div>
+              {(() => {
+                const q =
+                  bakiSuggestField === 'name'
+                    ? newBakiForm.customerName
+                    : bakiSuggestField === 'phone'
+                    ? newBakiForm.phone
+                    : '';
+                const matches =
+                  bakiSuggestField && !bakiJustSelected
+                    ? findMatchingCustomers(q, bakiDirectory, td, 5)
+                    : [];
 
-              <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  {t('dues.whatsappLabel')}
-                </label>
-                <input
-                  type="tel"
-                  required
-                  placeholder={t('dues.whatsappPh')}
-                  value={newBakiForm.phone}
-                  onChange={(e) => setNewBakiForm({ ...newBakiForm, phone: e.target.value })}
-                  className={`w-full px-3 py-2 text-xs border rounded-xl focus:outline-none ${
-                    newBakiForm.phone && !isValidBdPhone(newBakiForm.phone)
-                      ? 'border-rose-400 focus:border-rose-500 bg-rose-50/40'
-                      : 'border-slate-200 focus:border-[#10B981]'
-                  }`}
-                />
-                {newBakiForm.phone && !isValidBdPhone(newBakiForm.phone) && (
-                  <p className="text-[11px] text-rose-600 mt-1">
-                    {t('dues.invalidPhone')}
-                  </p>
-                )}
-              </div>
+                const selectBakiCustomer = (cust) => {
+                  setNewBakiForm((prev) => ({
+                    ...prev,
+                    customerName: cust.name || prev.customerName,
+                    phone: cust.phone || prev.phone,
+                  }));
+                  setBakiJustSelected(true);
+                  setBakiSuggestField(null);
+                  setBakiSuggestIdx(-1);
+                };
+
+                const handleBakiKeyDown = (e) => {
+                  if (matches.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setBakiSuggestIdx((p) => (p < matches.length - 1 ? p + 1 : 0));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setBakiSuggestIdx((p) => (p > 0 ? p - 1 : matches.length - 1));
+                  } else if (e.key === 'Enter' && bakiSuggestIdx >= 0) {
+                    e.preventDefault();
+                    selectBakiCustomer(matches[bakiSuggestIdx]);
+                  } else if (e.key === 'Escape') {
+                    setBakiSuggestField(null);
+                    setBakiSuggestIdx(-1);
+                  }
+                };
+
+                return (
+                  <>
+                    <div className="relative">
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        {t('dues.customerNameLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        autoComplete="off"
+                        placeholder={t('dues.customerNamePh')}
+                        value={newBakiForm.customerName}
+                        onFocus={() => setBakiSuggestField('name')}
+                        onBlur={() => setBakiSuggestField(null)}
+                        onKeyDown={handleBakiKeyDown}
+                        onChange={(e) => {
+                          setBakiJustSelected(false);
+                          setBakiSuggestField('name');
+                          setBakiSuggestIdx(-1);
+                          setNewBakiForm((prev) => ({ ...prev, customerName: e.target.value }));
+                        }}
+                        className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-[#10B981]"
+                      />
+                      <CustomerSuggestDropdown
+                        isOpen={bakiSuggestField === 'name'}
+                        matches={matches}
+                        activeIndex={bakiSuggestIdx}
+                        onSelect={selectBakiCustomer}
+                      />
+                    </div>
+
+                    <div className="relative">
+                      <label className="block text-xs font-bold text-slate-600 mb-1">
+                        {t('dues.whatsappLabel')}
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        autoComplete="off"
+                        placeholder={t('dues.whatsappPh')}
+                        value={newBakiForm.phone}
+                        onFocus={() => setBakiSuggestField('phone')}
+                        onBlur={() => setBakiSuggestField(null)}
+                        onKeyDown={handleBakiKeyDown}
+                        onChange={(e) => {
+                          setBakiJustSelected(false);
+                          setBakiSuggestField('phone');
+                          setBakiSuggestIdx(-1);
+                          setNewBakiForm((prev) => ({ ...prev, phone: e.target.value }));
+                        }}
+                        className={`w-full px-3 py-2 text-xs border rounded-xl focus:outline-none ${
+                          newBakiForm.phone && !isValidBdPhone(newBakiForm.phone)
+                            ? 'border-rose-400 focus:border-rose-500 bg-rose-50/40'
+                            : 'border-slate-200 focus:border-[#10B981]'
+                        }`}
+                      />
+                      <CustomerSuggestDropdown
+                        isOpen={bakiSuggestField === 'phone'}
+                        matches={matches}
+                        activeIndex={bakiSuggestIdx}
+                        onSelect={selectBakiCustomer}
+                      />
+                      {newBakiForm.phone && !isValidBdPhone(newBakiForm.phone) && (
+                        <p className="text-[11px] text-rose-600 mt-1">
+                          {t('dues.invalidPhone')}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">{t('dues.dueAmountLabel')}</label>

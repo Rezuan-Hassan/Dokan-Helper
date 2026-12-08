@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { Plus, X, AlertCircle } from 'lucide-react';
 import { formatTaka } from '../services/dokanApi';
 import { isValidBdPhone } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useLocalize } from '../context/DynamicTranslationContext';
 import { ProductBadgeIcon } from '../utils/productIconMapper';
 import { findInventoryMatch, round2 } from '../utils/calculations';
+import CustomerSuggestDropdown from './CustomerSuggestDropdown';
+import { buildCustomerDirectory, findMatchingCustomers } from '../utils/customerMatch';
 
 export default function CartItemsEditor({
   type = 'sale',
@@ -27,8 +30,18 @@ export default function CartItemsEditor({
   disabled = false,
   showItems = true,
   inventoryList = [],
+  customersList = [],
 }) {
   const { t } = useLanguage();
+  const { td } = useLocalize();
+  const [suggestField, setSuggestField] = useState(null);
+  const [suggestIdx, setSuggestIdx] = useState(-1);
+  const [justSelected, setJustSelected] = useState(false);
+
+  const customerDirectory = useMemo(
+    () => buildCustomerDirectory(customersList, []),
+    [customersList]
+  );
   const normalizedType = String(type || 'sale').trim().toLowerCase();
   const isRestock = normalizedType === 'restock';
   const isExpense = normalizedType === 'expense';
@@ -434,41 +447,113 @@ export default function CartItemsEditor({
               </div>
             )}
 
-            <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
-                {t('hitl.customerNameReq')} {dueAmount > 0 && <span className="text-rose-600">*</span>}
-              </label>
-              <input
-                type="text"
-                disabled={disabled}
-                required={dueAmount > 0}
-                placeholder={dueAmount > 0 ? t('hitl.customerNamePhReq') : t('hitl.customerNamePhOpt')}
-                value={customerName}
-                onChange={(e) => onCustomerNameChange(e.target.value)}
-                className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
-                  needsCustomer ? 'border-rose-400 ring-1 ring-rose-200' : 'border-slate-200'
-                }`}
-              />
-            </div>
+            {(() => {
+              const q =
+                suggestField === 'name'
+                  ? customerName
+                  : suggestField === 'phone'
+                  ? customerPhone
+                  : '';
+              const matches =
+                suggestField && !justSelected && !disabled
+                  ? findMatchingCustomers(q, customerDirectory, td, 5)
+                  : [];
 
-            {dueAmount > 0 && (
-              <div>
-                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
-                  {t('hitl.whatsappReq')} <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  type="tel"
-                  disabled={disabled}
-                  required
-                  placeholder={t('hitl.whatsappPh')}
-                  value={customerPhone}
-                  onChange={(e) => onCustomerPhoneChange && onCustomerPhoneChange(e.target.value)}
-                  className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
-                    needsPhone ? 'border-rose-400 ring-1 ring-rose-200' : 'border-slate-200'
-                  }`}
-                />
-              </div>
-            )}
+              const selectCustomer = (cust) => {
+                onCustomerNameChange?.(cust.name || '');
+                if (cust.phone) onCustomerPhoneChange?.(cust.phone);
+                setJustSelected(true);
+                setSuggestField(null);
+                setSuggestIdx(-1);
+              };
+
+              const handleKeyDown = (e) => {
+                if (matches.length === 0) return;
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setSuggestIdx((p) => (p < matches.length - 1 ? p + 1 : 0));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setSuggestIdx((p) => (p > 0 ? p - 1 : matches.length - 1));
+                } else if (e.key === 'Enter' && suggestIdx >= 0) {
+                  e.preventDefault();
+                  selectCustomer(matches[suggestIdx]);
+                } else if (e.key === 'Escape') {
+                  setSuggestField(null);
+                  setSuggestIdx(-1);
+                }
+              };
+
+              return (
+                <>
+                  <div className="relative">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
+                      {t('hitl.customerNameReq')} {dueAmount > 0 && <span className="text-rose-600">*</span>}
+                    </label>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      disabled={disabled}
+                      required={dueAmount > 0}
+                      placeholder={dueAmount > 0 ? t('hitl.customerNamePhReq') : t('hitl.customerNamePhOpt')}
+                      value={customerName}
+                      onFocus={() => setSuggestField('name')}
+                      onBlur={() => setSuggestField(null)}
+                      onKeyDown={handleKeyDown}
+                      onChange={(e) => {
+                        setJustSelected(false);
+                        setSuggestField('name');
+                        setSuggestIdx(-1);
+                        onCustomerNameChange(e.target.value);
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
+                        needsCustomer ? 'border-rose-400 ring-1 ring-rose-200' : 'border-slate-200'
+                      }`}
+                    />
+                    <CustomerSuggestDropdown
+                      isOpen={suggestField === 'name'}
+                      matches={matches}
+                      activeIndex={suggestIdx}
+                      onSelect={selectCustomer}
+                    />
+                  </div>
+
+                  {dueAmount > 0 && (
+                    <div className="relative">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">
+                        {t('hitl.whatsappReq')} <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="tel"
+                        autoComplete="off"
+                        disabled={disabled}
+                        required
+                        placeholder={t('hitl.whatsappPh')}
+                        value={customerPhone}
+                        onFocus={() => setSuggestField('phone')}
+                        onBlur={() => setSuggestField(null)}
+                        onKeyDown={handleKeyDown}
+                        onChange={(e) => {
+                          setJustSelected(false);
+                          setSuggestField('phone');
+                          setSuggestIdx(-1);
+                          onCustomerPhoneChange && onCustomerPhoneChange(e.target.value);
+                        }}
+                        className={`w-full px-2.5 py-1.5 rounded-xl border bg-white text-slate-800 disabled:opacity-70 ${
+                          needsPhone ? 'border-rose-400 ring-1 ring-rose-200' : 'border-slate-200'
+                        }`}
+                      />
+                      <CustomerSuggestDropdown
+                        isOpen={suggestField === 'phone'}
+                        matches={matches}
+                        activeIndex={suggestIdx}
+                        onSelect={selectCustomer}
+                      />
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           {(needsCustomer || needsPhone) && (
