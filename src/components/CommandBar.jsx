@@ -21,6 +21,11 @@ export default function CommandBar({
   });
   const [speechLang, setSpeechLang] = useState(lang === 'bn' ? 'bn-BD' : 'en-US');
   const fileInputRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    setSpeechLang(lang === 'bn' ? 'bn-BD' : 'en-US');
+  }, [lang]);
 
   useEffect(() => {
     try {
@@ -34,33 +39,32 @@ export default function CommandBar({
     }
   }, [input]);
 
+  // Auto-resize textarea cleanly up to ~4 rows
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+  }, [input]);
+
   const {
     isListening,
-    isRequestingPermission,
-    isTranscribing,
-    audioLevel,
-    interimTranscript,
     voiceError,
-    startListening,
+    toggleListening,
     stopListening,
   } = useVoiceInput({
+    currentText: input,
+    onTextChange: setInput,
     speechLang,
-    onTranscript: (transcript) => {
-      if (!transcript) return;
-      setInput('');
-      try {
-        sessionStorage.removeItem(COMMAND_DRAFT_KEY);
-      } catch {}
-      onCommandSubmit(transcript);
-    },
+    onStopFocus: () => inputRef.current?.focus(),
   });
 
   const handleSubmit = (e) => {
-    e.preventDefault();
-    const combined = (input + ' ' + interimTranscript).trim();
-    if (!combined || isProcessing || isTranscribing) return;
-    if (isListening) stopCapture();
-    onCommandSubmit(combined);
+    e?.preventDefault?.();
+    const clean = input.trim();
+    if (!clean || isProcessing) return;
+    if (isListening) stopListening();
+    onCommandSubmit(clean);
     setInput('');
     try {
       sessionStorage.removeItem(COMMAND_DRAFT_KEY);
@@ -84,8 +88,6 @@ export default function CommandBar({
     { label: t('commandBar.preset3Label'), text: t('commandBar.preset3Text') },
     { label: t('commandBar.preset4Label'), text: t('commandBar.preset4Text') },
   ];
-
-  const barMultipliers = [0.45, 0.85, 1.0, 0.7, 0.5];
 
   return (
     <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 sm:p-5 shadow-glass space-y-3">
@@ -123,78 +125,54 @@ export default function CommandBar({
             </button>
           </div>
 
-          {isRequestingPermission && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>{t('voice.requestingPermission')}</span>
-            </span>
-          )}
-
           {isListening && (
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
-              <div className="flex items-end gap-0.5 h-3">
-                {barMultipliers.map((mult, idx) => (
-                  <span
-                    key={idx}
-                    className="w-1 bg-rose-500 rounded-full transition-all duration-75"
-                    style={{
-                      height: `${Math.max(25, Math.min(100, Math.round((0.25 + audioLevel * mult) * 100)))}%`,
-                    }}
-                  />
-                ))}
-              </div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
               <span>{t('voice.listening')}</span>
             </div>
-          )}
-
-          {isTranscribing && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>{t('voice.transcribing')}</span>
-            </span>
           )}
         </div>
       </div>
 
       {/* Input Form */}
-      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5">
+      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5">
         <div className="relative flex-1">
-          <input
-            type="text"
-            value={isListening && interimTranscript ? `${input} ${interimTranscript}`.trim() : input}
+          <textarea
+            ref={inputRef}
+            rows={1}
+            value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSubmit(e);
+              }
+            }}
             placeholder={
               isListening
                 ? t('commandBar.placeholderListening')
                 : t('commandBar.placeholder')
             }
-            className="w-full px-4 py-3 rounded-xl border border-[#E2EBE7] bg-[#F8FAF9] focus:bg-white focus:border-[#10B981] focus:ring-2 focus:ring-emerald-500/15 focus:outline-none text-sm text-slate-800 placeholder:text-slate-400 transition"
+            className="w-full px-4 py-3 rounded-xl border border-[#E2EBE7] bg-[#F8FAF9] focus:bg-white focus:border-[#10B981] focus:ring-2 focus:ring-emerald-500/15 focus:outline-none text-sm text-slate-800 placeholder:text-slate-400 transition resize-none leading-snug"
           />
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            disabled={isRequestingPermission || isTranscribing}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (isListening) {
-                stopListening(e);
-              } else {
-                startListening(e);
-              }
+              toggleListening(e);
             }}
             title={isListening ? t('voice.tapToStop') : t('commandBar.micStart')}
             className={`px-3 py-3 rounded-xl border transition flex items-center justify-center gap-1.5 text-xs font-bold ${
               isListening
-                ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-500 shadow-sm'
+                ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-500 shadow-sm animate-pulse'
                 : 'bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border-[#E2EBE7]'
             }`}
           >
-            {isRequestingPermission || isTranscribing ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : isListening ? (
+            {isListening ? (
               <>
                 <MicOff className="w-4 h-4" />
                 <span className="sm:hidden md:inline">{t('voice.tapToStop')}</span>
@@ -223,7 +201,7 @@ export default function CommandBar({
 
           <button
             type="submit"
-            disabled={isProcessing || isTranscribing || (!input.trim() && !interimTranscript.trim())}
+            disabled={isProcessing || !input.trim()}
             className="px-4 py-3 rounded-xl bg-[#10B981] hover:bg-[#16B381] disabled:opacity-50 text-white font-bold text-xs sm:text-sm shadow-xs transition flex items-center gap-2"
           >
             {isProcessing ? (
