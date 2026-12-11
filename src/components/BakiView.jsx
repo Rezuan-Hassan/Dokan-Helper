@@ -29,7 +29,7 @@ import { buildCustomerDirectory, findMatchingCustomers } from '../utils/customer
 
 export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
   const { t, lang } = useLanguage();
-  const { td, fc, fp, fn } = useLocalize();
+  const { td, fc, fp, fn, fd } = useLocalize();
   const { profile } = useShopProfile();
   const [editingPhoneId, setEditingPhoneId] = useState(null);
   const [phoneDraft, setPhoneDraft] = useState('');
