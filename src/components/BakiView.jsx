@@ -24,9 +24,10 @@ import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { CustomerAvatar } from '../utils/productIconMapper';
 import CustomerSuggestDropdown from './CustomerSuggestDropdown';
+import CollectDueModal from './CollectDueModal';
 import { buildCustomerDirectory, findMatchingCustomers } from '../utils/customerMatch';
 
-export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
+export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
   const { t, lang } = useLanguage();
   const { td, fc, fp, fn } = useLocalize();
   const { profile } = useShopProfile();
@@ -47,6 +48,7 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
   const [bakiSuggestField, setBakiSuggestField] = useState(null); // 'name' | 'phone' | null
   const [bakiSuggestIdx, setBakiSuggestIdx] = useState(-1);
   const [bakiJustSelected, setBakiJustSelected] = useState(false);
+  const [collectingCustomer, setCollectingCustomer] = useState(null);
 
   const bakiDirectory = React.useMemo(
     () => buildCustomerDirectory(state.customersBaki || [], state.transactions || []),
@@ -435,11 +437,13 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
                         </button>
                         <button
                           type="button"
-                          onClick={() => onMarkPaid(cust.id)}
+                          onClick={() =>
+                            onCollectDue ? setCollectingCustomer(cust) : onMarkPaid?.(cust.id)
+                          }
                           className="px-3.5 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#16B381] text-white text-[11px] font-bold shadow-xs transition flex items-center gap-1 active:scale-95"
                         >
                           <CheckCircle className="w-3 h-3" />
-                          <span>{t('dues.markPaid')}</span>
+                          <span>{t('dues.collectPaymentBtn')}</span>
                         </button>
                       </>
                     )}
@@ -617,6 +621,15 @@ export default function BakiView({ state, onMarkPaid, onAddNewBaki, onSendSms, o
             </form>
           </div>
         </div>
+      )}
+      {/* Collect Due Payment Modal */}
+      {collectingCustomer && (
+        <CollectDueModal
+          customer={collectingCustomer}
+          shopInfo={state.shopInfo}
+          onClose={() => setCollectingCustomer(null)}
+          onConfirmCollect={onCollectDue}
+        />
       )}
     </div>
   );

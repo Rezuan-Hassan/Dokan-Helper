@@ -1086,6 +1086,83 @@ export async function confirmTransaction(txData, currentState, userId) {
   };
 }
 
+export async function collectDuePayment(
+  { customerId, amount, paymentMethod = 'Cash', note = '' },
+  currentState,
+  userId
+) {
+  if (!userId || !supabase) {
+    throw new Error('Authentication required.');
+  }
+
+  const customer = (currentState?.customersBaki || []).find((c) => c.id === customerId);
+  if (!customer) {
+    throw new Error('Customer due record not found.');
+  }
+
+  const currentDue = Math.max(0, Number(customer.totalDue) || 0);
+  const cleanAmt = Math.round((Number(amount) + Number.EPSILON) * 100) / 100;
+  if (!Number.isFinite(cleanAmt) || cleanAmt <= 0 || cleanAmt > currentDue + 0.001) {
+    throw new Error('Invalid due collection amount.');
+  }
+
+  const paidAmount = Math.min(cleanAmt, currentDue);
+  const nextDue = Math.max(0, Math.round((currentDue - paidAmount + Number.EPSILON) * 100) / 100);
+  const nowIso = new Date().toISOString();
+
+  const { error: custErr } = await supabase
+    .from('customers')
+    .update(
+      sanitizePayload('customers', {
+        total_due: nextDue,
+        updated_at: nowIso,
+      })
+    )
+    .eq('id', customerId)
+    .eq('user_id', userId);
+  if (custErr) throw custErr;
+
+  const cleanNote = String(note || '').trim();
+  const txNote = cleanNote
+    ? `Baki Payment: ${customer.customerName} (${cleanNote})`
+    : nextDue === 0
+    ? `Baki Cleared: ${customer.customerName}`
+    : `Baki Payment: ${customer.customerName} paid ${formatTaka(paidAmount)}`;
+
+  const { error: txErr } = await supabase.from('transactions').insert(
+    sanitizePayload('transactions', {
+      user_id: userId,
+      type: 'sale',
+      item_name: 'Baki Payment',
+      quantity: null,
+      unit: null,
+      unit_price: paidAmount,
+      amount: paidAmount,
+      paid_amount: paidAmount,
+      due_amount: 0,
+      items: [],
+      profit: 0,
+      payment_method: paymentMethod || 'Cash',
+      category: 'Baki Settlement',
+      status: 'completed',
+      customer_id: customerId,
+      customer_name: customer.customerName,
+      note: txNote,
+    })
+  );
+  if (txErr) throw txErr;
+
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
+  return {
+    success: true,
+    state: freshState,
+    paidAmount,
+    remainingDue: nextDue,
+    transaction: freshState?.transactions?.[0] || null,
+    message: `${customer.customerName} paid ${formatTaka(paidAmount)}.`,
+  };
+}
+
 export async function markBakiPaid(bakiId, currentState, userId) {
   if (!userId || !supabase) {
     throw new Error('Authentication required.');

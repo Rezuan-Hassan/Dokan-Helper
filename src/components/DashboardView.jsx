@@ -16,6 +16,7 @@ import {
   Smartphone,
   Store,
   X,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -33,6 +34,7 @@ import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { ProductBadgeIcon, getTransactionIconMeta } from '../utils/productIconMapper';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
+import DailyClosingModal from './DailyClosingModal';
 
 function CustomTooltip({ active, payload, label }) {
   const { fc } = useLocalize();
@@ -68,6 +70,7 @@ export default function DashboardView({
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [cart, setCart] = useState([]);
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [isClosingOpen, setIsClosingOpen] = useState(false);
 
   const safeInventory = Array.isArray(state?.inventory) ? state.inventory : [];
   const safeCustomers = Array.isArray(state?.customersBaki) ? state.customersBaki : [];
@@ -333,14 +336,25 @@ export default function DashboardView({
         </div>
       )}
 
-      {/* Page Title */}
-      <div>
-        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-          {t('dashboard.title')}
-        </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          {t('dashboard.subtitle', { name: ownerGreeting })}
-        </p>
+      {/* Page Title + Daily Closing Trigger */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
+            {t('dashboard.title')}
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {t('dashboard.subtitle', { name: ownerGreeting })}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsClosingOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#054437] hover:bg-[#065747] text-white text-xs font-bold shadow-xs transition min-h-[40px]"
+        >
+          <ClipboardCheck className="w-4 h-4 text-[#10B981]" />
+          <span>{t('closing.btnLabel')}</span>
+        </button>
       </div>
 
       {/* Main Workspace + Right Quick Sale Panel */}
@@ -860,6 +874,13 @@ export default function DashboardView({
           </div>
         </div>
       </div>
+
+      {/* Daily Closing & Cash Box Reconciliation Modal */}
+      <DailyClosingModal
+        isOpen={isClosingOpen}
+        onClose={() => setIsClosingOpen(false)}
+        state={state}
+      />
     </div>
   );
 }

@@ -33,6 +33,7 @@ import {
   confirmTransaction,
   importBulkRows,
   markBakiPaid,
+  collectDuePayment,
   updateCustomerPhone,
   updateInventoryStock,
   addInventoryItem,
@@ -301,6 +302,14 @@ export default function App() {
     }
   };
 
+  const handleCollectDue = async (collectData) => {
+    const res = await collectDuePayment(collectData, state, user?.id);
+    setState({ ...res.state });
+    setSyncStatus('synced');
+    showToast(res.message, 'success');
+    return res;
+  };
+
   const handleUpdateCustomerPhone = async (customerId, phone) => {
     try {
       const freshState = await updateCustomerPhone(customerId, phone, user?.id);
@@ -496,6 +505,7 @@ export default function App() {
                 <BakiView
                   state={state}
                   onMarkPaid={handleMarkPaid}
+                  onCollectDue={handleCollectDue}
                   onAddNewBaki={handleAddNewBaki}
                   onSendSms={handleSendSms}
                   onOpenBulkImporter={handleTriggerReceiptScan}
