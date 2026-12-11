@@ -42,7 +42,7 @@ export default function ReceiptScanModal({
     const primaryItem = scannedData.lineItems[0];
     onReceiptProcessed({
       rawPrompt: `Receipt: ${scannedData.vendor}`,
-      source: scannedData.source || 'Gemini 2.5 Flash',
+      source: scannedData.source || 'Smart Receipt Scanner',
       parsed: {
         type: scannedData.transactionType,
         title: `${scannedData.vendor}`,
@@ -152,7 +152,7 @@ export default function ReceiptScanModal({
                   onClick={handleApplyToHITL}
                   className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-brand-500 hover:bg-brand-600 text-white shadow-xs transition active:scale-95"
                 >
-                  <span>Review in HITL</span>
+                  <span>Review & Confirm</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>

@@ -6,7 +6,6 @@ import {
   User,
   Phone,
   ArrowRight,
-  FileText,
   Sparkles,
   AlertCircle,
   CheckCircle2,
@@ -21,7 +20,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useLanguage } from '../i18n/LanguageContext';
 import BrandLogo from './BrandLogo';
 
-export default function AuthView({ onAuthSuccess, onOpenDocs }) {
+export default function AuthView({ onAuthSuccess }) {
   const { lang, setLang, t } = useLanguage();
   const [mode, setMode] = useState('login'); // 'login' | 'signup'
   const [shopName, setShopName] = useState('');
@@ -40,7 +39,7 @@ export default function AuthView({ onAuthSuccess, onOpenDocs }) {
     setNotice('');
 
     if (!isSupabaseConfigured || !supabase) {
-      setError('Supabase environment variables (VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY) are not configured.');
+      setError('Cloud connection is not configured yet. Please contact support.');
       return;
     }
 
@@ -157,18 +156,8 @@ export default function AuthView({ onAuthSuccess, onOpenDocs }) {
         <div className="relative z-10 flex items-center justify-between text-xs text-emerald-200/70">
           <span className="inline-flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
-            <span>Supabase + Gemini AI</span>
+            <span>{t('cloudSynced')} • {t('appName')}</span>
           </span>
-          {onOpenDocs && (
-            <button
-              type="button"
-              onClick={onOpenDocs}
-              className="inline-flex items-center gap-1 font-semibold text-emerald-200 hover:text-white transition"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>{t('auth.viewDocs')}</span>
-            </button>
-          )}
         </div>
       </aside>
 
@@ -381,19 +370,6 @@ export default function AuthView({ onAuthSuccess, onOpenDocs }) {
               )}
             </button>
           </form>
-
-          {onOpenDocs && (
-            <div className="pt-3 border-t border-slate-100 flex lg:hidden items-center justify-center">
-              <button
-                type="button"
-                onClick={onOpenDocs}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#059669] transition"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>{t('auth.viewDocs')}</span>
-              </button>
-            </div>
-          )}
         </div>
       </main>
     </div>

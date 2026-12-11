@@ -11,7 +11,6 @@ import BakiView from './components/BakiView';
 import TransactionsView from './components/TransactionsView';
 import RevenueView from './components/RevenueView';
 import SmartAssistantChat from './components/SmartAssistantChat';
-import DocsView from './components/DocsView';
 import AuthView from './components/AuthView';
 import Toast from './components/Toast';
 import FloatingAiHelper from './components/FloatingAiHelper';
@@ -55,16 +54,11 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState('synced');
 
   const [state, setState] = useState(() => createEmptyDokanState());
-  const [currentTab, setCurrentTab] = useState(() => {
-    if (typeof window !== 'undefined' && window.location.pathname === '/docs') {
-      return 'docs';
-    }
-    return 'dashboard';
-  });
+  const [currentTab, setCurrentTab] = useState('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // AI & HITL Modals
+  // AI & Confirmation Modals
   const [isProcessingCommand, setIsProcessingCommand] = useState(false);
   const [parsedHitlData, setParsedHitlData] = useState(null);
   const [isHitlModalOpen, setIsHitlModalOpen] = useState(false);
@@ -77,26 +71,8 @@ export default function App() {
   const [cashMemoTx, setCashMemoTx] = useState(null);
 
   const handleTabChange = (tabId) => {
-    setCurrentTab(tabId);
-    if (typeof window !== 'undefined') {
-      const targetPath = tabId === 'docs' ? '/docs' : '/';
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState(null, '', targetPath);
-      }
-    }
+    setCurrentTab(tabId === 'docs' || tabId === 'documentation' ? 'dashboard' : tabId);
   };
-
-  useEffect(() => {
-    const handlePopState = () => {
-      if (window.location.pathname === '/docs') {
-        setCurrentTab('docs');
-      } else {
-        setCurrentTab('dashboard');
-      }
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
 
   const activeUserIdRef = useRef(null);
   const loadedForUserIdRef = useRef(null);
@@ -358,32 +334,12 @@ export default function App() {
     showToast(`📱 SMS reminder queued for ${customer.customerName} (${formatTaka(customer.totalDue)})`, 'info');
   };
 
-  // PUBLIC ROUTE: /docs is always accessible without requiring login
-  if (currentTab === 'docs') {
-    return (
-      <div className="min-h-screen bg-cream-100 text-slate-800 font-sans p-4 sm:p-6 lg:p-8">
-        <DocsView
-          state={user ? state : null}
-          user={user}
-          onNavigateTab={(tab) => {
-            if (tab === 'dashboard' && !user) {
-              handleTabChange('dashboard');
-            } else {
-              handleTabChange(tab);
-            }
-          }}
-        />
-        <Toast toast={toast} onClose={() => setToast(null)} />
-      </div>
-    );
-  }
-
   // Loading session check
   if (authLoading) {
     return (
       <div className="min-h-screen bg-cream-100 flex flex-col items-center justify-center p-4 font-sans">
         <div className="w-8 h-8 border-3 border-brand-200 border-t-brand-600 rounded-full animate-spin mb-3" />
-        <p className="text-xs font-medium text-slate-500">Connecting to Dokan Cloud...</p>
+        <p className="text-xs font-medium text-slate-500">{t('cloudSynced')}...</p>
       </div>
     );
   }
@@ -393,7 +349,6 @@ export default function App() {
     return (
       <AuthView
         onAuthSuccess={(authedUser) => setUser(authedUser)}
-        onOpenDocs={() => handleTabChange('docs')}
       />
     );
   }

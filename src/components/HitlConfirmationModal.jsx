@@ -217,7 +217,7 @@ export default function HitlConfirmationModal({
                 ? 'bg-slate-100 text-slate-600 border border-slate-200'
                 : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
             }`}>
-              {parsedResult.provider || parsedResult.source || (parsedResult.isOfflineFallback ? 'Local Parser (Offline Fallback)' : 'AI Verified')}
+              {parsedResult.provider || parsedResult.source || (parsedResult.isOfflineFallback ? 'Offline Mode' : 'AI Verified')}
             </span>
           </div>
         )}

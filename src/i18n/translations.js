@@ -325,7 +325,7 @@ export const TRANSLATIONS = {
     // Bulk Photo Importer
     bulk: {
       title: 'Ledger & Memo Photo Scanner',
-      subtitle: 'Scan handwritten credit notebooks, wholesale memos, or sales sheets with Gemini Vision.',
+      subtitle: 'Scan handwritten credit notebooks, wholesale memos, or sales sheets with Smart Photo Scanner.',
       step1Label: '1. Select Document Type',
       modeAuto: 'Auto Detect',
       modeAutoDesc: 'AI detects ledger, memo, or sales sheet',
@@ -340,7 +340,7 @@ export const TRANSLATIONS = {
       dropSub: 'Auto-compressed on your device • Supports handwritten Bangla & English',
       choosePhoto: 'Choose Photo',
       useCamera: 'Use Camera',
-      scanningTitle: 'Reading with Gemini Vision...',
+      scanningTitle: 'Reading your ledger photo...',
       scanningSub: 'Extracting handwritten rows, quantities, and amounts into an editable table.',
       rowsDetected: '{count} rows detected',
       rescan: 'Re-scan',

@@ -53,7 +53,7 @@ export default function ShopQaPanel({ state }) {
               </span>
             </h3>
             <p className="text-[11px] text-slate-500">
-              Instant answers on dues, low stock, and profits using local hybrid retrieval + LLM synthesis
+              Instant answers on dues, low stock, and profits from your live shop records
             </p>
           </div>
         </div>

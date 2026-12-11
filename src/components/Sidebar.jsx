@@ -8,7 +8,6 @@ import {
   Receipt,
   TrendingUp,
   LogOut,
-  FileText,
   Settings,
   Download,
 } from 'lucide-react';
@@ -57,7 +56,6 @@ export default function Sidebar({
     { id: 'transactions', label: t('nav.transactions'), icon: Receipt },
     { id: 'revenue', label: t('nav.revenue'), icon: TrendingUp },
     { id: 'profile', label: t('nav.shopProfile'), icon: Settings },
-    { id: 'docs', label: t('nav.docs'), icon: FileText },
   ];
 
   const totalDue = safeCustomers.reduce(

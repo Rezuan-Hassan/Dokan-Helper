@@ -376,7 +376,6 @@ async function callGoogleCascade(ai, contents, temperature = 0.2, candidateModel
   for (const model of candidateModels) {
     try {
       const res = await callGoogleModel(ai, model, contents, temperature);
-      console.log(`[AI Router] Answered via Google model: ${model}`);
       return res;
     } catch (err) {
       lastErr = err;
@@ -425,7 +424,6 @@ async function callGroqCascade(promptText, temperature = 0.2, candidateModels = 
   for (const model of candidateModels) {
     try {
       const res = await callGroqModel(model, promptText, temperature);
-      console.log(`[AI Router] Answered via Groq model: ${model}`);
       return res;
     } catch (err) {
       lastErr = err;
