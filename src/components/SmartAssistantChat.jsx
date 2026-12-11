@@ -447,7 +447,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
 }
 
 export default function SmartAssistantChat({ user, state, onExecuteAction }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { profile } = useShopProfile();
   const storageKey = user?.id ? `dokan_chats_${user.id}` : null;
 
@@ -641,10 +641,15 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
       );
       persistSessions(afterSessions);
     } catch (err) {
+      console.error('AI Assistant chat error:', err);
+      const safeErrorText =
+        lang === 'bn'
+          ? 'দুঃখিত, এই মুহূর্তে উত্তর দিতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
+          : 'Sorry, I could not process your request right now. Please try again.';
       const errMsg = {
         id: `msg-${Date.now()}-err`,
         role: 'assistant',
-        content: `Sorry, I encountered an error: ${err.message || 'Please try again.'}`,
+        content: safeErrorText,
         provider: 'System',
         mode: 'answer',
         createdAt: new Date().toISOString(),

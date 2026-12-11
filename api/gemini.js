@@ -467,6 +467,7 @@ export default async function handler(req, res) {
   }
 
   const { action, payload } = parseResult.data;
+  const lang = payload?.lang || rawBody?.lang || rawBody?.language || 'en';
   const geminiKey = process.env.GEMINI_API_KEY;
   const hasGemini = !!(geminiKey && geminiKey.trim() !== '' && geminiKey !== 'your_gemini_api_key_here');
   const groqKey = process.env.GROQ_API_KEY;
@@ -850,8 +851,9 @@ GUIDELINES:
       shopContext = {},
       modelId = 'gemini-3.5-flash-lite',
       provider: requestedProvider = 'google',
-      lang = 'en',
+      lang: chatLang,
     } = payload || {};
+    const effectiveLang = chatLang || lang || 'en';
 
     if (!message || !String(message).trim()) {
       return sendJson(res, 400, { error: 'No message provided for assistant_chat' });
@@ -874,11 +876,11 @@ ${JSON.stringify(shopContext, null, 2)}
 RECENT CONVERSATION HISTORY:
 ${formattedHistory || '(New conversation)'}
 
-CURRENT USER MESSAGE (UI Language Mode: ${lang === 'bn' ? 'Pure Bangla (বাংলা)' : 'English'}):
+CURRENT USER MESSAGE (UI Language Mode: ${effectiveLang === 'bn' ? 'Pure Bangla (বাংলা)' : 'English'}):
 "${String(message).trim()}"
 
 STRICT LANGUAGE & TONE RULES (CRITICAL):
-- UI Language Mode is "${lang}".
+- UI Language Mode is "${effectiveLang}".
   1. If UI Language Mode is "bn" (Bangla), reply 100% in natural, conversational **Bangla script (বাংলা)** with Bangla digits (০-৯) — UNLESS the user explicitly wrote in Romanized Banglish, in which case mirror Banglish.
   2. If UI Language Mode is "en" (English) and user writes in English, reply 100% in clear, natural **English**.
   3. If the user writes in **Bangla script (বাংলা)**, ALWAYS reply 100% in natural **Bangla script**.
@@ -1195,7 +1197,8 @@ Return strictly a valid JSON object:
   // ACTION 7: transcribe_audio (Mobile-Proof Voice Transcription -> gemini-3.5-flash-lite)
   // ==========================================================================
   if (action === 'transcribe_audio') {
-    const { audio, audioBase64, mimeType = 'audio/webm', lang = 'bn' } = payload || {};
+    const { audio, audioBase64, mimeType = 'audio/webm', lang: audioLang } = payload || {};
+    const transcribeLang = audioLang || lang || 'bn';
     const rawAudio = audioBase64 || audio;
     if (!rawAudio) {
       return sendJson(res, 400, { success: false, error: 'Missing base64 audio data in payload' });
@@ -1212,7 +1215,7 @@ Return strictly a valid JSON object:
     const cleanBase64 = String(rawAudio).replace(/^data:[^;]+(?:;[^;]+)*;base64,/, '');
     const transcribePrompt = `Transcribe this short voice recording from a Bangladeshi grocery shopkeeper.
 The speaker may speak in Bangla, Banglish (Romanized Bengali), or English, often mentioning product names, quantities, Taka amounts, customer names, or phone numbers.
-Preferred language hint: "${lang}".
+Preferred language hint: "${transcribeLang}".
 RULES:
 - Output ONLY the exact spoken words as a clean single-line transcript.
 - If the audio is silent, static, or completely unintelligible, return an empty string "".
