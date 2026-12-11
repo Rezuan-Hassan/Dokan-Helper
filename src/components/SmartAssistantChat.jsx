@@ -69,6 +69,14 @@ const MODELS = [
     badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
     desc: 'Instant response time for lightweight daily tasks',
   },
+  {
+    id: 'openrouter:nemotron-super-vl-free',
+    name: 'Nemotron 3.5 Super VL (Free)',
+    provider: 'openrouter',
+    badge: 'OPENROUTER',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+    desc: 'Free multimodal & reasoning model via OpenRouter',
+  },
 ];
 
 // Lightweight safe Markdown renderer for assistant replies (bold, lists, tables, line breaks)

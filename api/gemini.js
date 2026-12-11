@@ -1,6 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import {
+  hasOpenRouterKey,
+  resolveOpenRouterModels,
+  callOpenRouter,
+} from '../lib/openrouter.js';
 
 // Ensure environment variables from .env are loaded
 dotenv.config();
@@ -470,8 +475,9 @@ export default async function handler(req, res) {
   const hasGemini = !!(geminiKey && geminiKey.trim() !== '' && geminiKey !== 'your_gemini_api_key_here');
   const groqKey = process.env.GROQ_API_KEY;
   const hasGroq = !!(groqKey && groqKey.trim() !== '' && groqKey !== 'your_groq_api_key_here');
+  const hasOpenRouter = hasOpenRouterKey();
 
-  if (!hasGemini && !hasGroq) {
+  if (!hasGemini && !hasGroq && !hasOpenRouter) {
     return sendJson(res, 200, {
       success: false,
       fallback: true,
@@ -569,20 +575,26 @@ Return strictly a valid JSON object matching this schema (no extra prose):
   "note": string
 }`;
 
-    if (hasGemini) {
+    if (hasOpenRouter) {
       try {
-        const { text: rawText, provider } = await callGoogleCascade(ai, [commandPrompt], 0.1, DEFAULT_GOOGLE_MODELS);
+        const catalog = await resolveOpenRouterModels();
+        const { text: rawText, modelUsed } = await callOpenRouter({
+          messages: [{ role: 'user', content: commandPrompt }],
+          modelCandidates: catalog.backendTextFreeChain,
+          jsonMode: true,
+          temperature: 0.1,
+        });
         const rawJson = extractJson(rawText);
         const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
         return sendJson(res, 200, {
           success: true,
           fallback: false,
-          provider,
-          source: provider,
+          provider: `OpenRouter (${modelUsed})`,
+          source: `OpenRouter (${modelUsed})`,
           data: validated
         });
-      } catch (geminiErr) {
-        console.warn('Google models failed for parse_command, falling back to Groq:', geminiErr.message);
+      } catch (orErr) {
+        console.warn('OpenRouter failed for parse_command, failing over to Groq/Gemini:', orErr.message);
       }
     }
 
@@ -599,7 +611,24 @@ Return strictly a valid JSON object matching this schema (no extra prose):
           data: validated
         });
       } catch (groqErr) {
-        console.error('Groq fallback failed for parse_command:', groqErr.message);
+        console.warn('Groq failed for parse_command, failing over to Gemini:', groqErr.message);
+      }
+    }
+
+    if (hasGemini) {
+      try {
+        const { text: rawText, provider } = await callGoogleCascade(ai, [commandPrompt], 0.1, DEFAULT_GOOGLE_MODELS);
+        const rawJson = extractJson(rawText);
+        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
+        return sendJson(res, 200, {
+          success: true,
+          fallback: false,
+          provider,
+          source: provider,
+          data: validated
+        });
+      } catch (geminiErr) {
+        console.error('Gemini fallback failed for parse_command:', geminiErr.message);
       }
     }
 
@@ -719,6 +748,31 @@ Format your answer strictly as a JSON object with an "insights" array:
     }
   ]
 }`;
+
+    if (hasOpenRouter) {
+      try {
+        const catalog = await resolveOpenRouterModels();
+        const { text: rawText, modelUsed } = await callOpenRouter({
+          messages: [{ role: 'user', content: insightsPrompt }],
+          modelCandidates: catalog.backendTextFreeChain,
+          jsonMode: true,
+          temperature: 0.3,
+        });
+        const parsed = extractJson(rawText);
+        const list = Array.isArray(parsed) ? parsed : (parsed.insights || parsed.recommendations || []);
+        const validated = InsightsOutputSchema.parse(list);
+        insightsCache.set(cacheKey, validated);
+        return sendJson(res, 200, {
+          success: true,
+          fallback: false,
+          provider: `OpenRouter (${modelUsed})`,
+          source: `OpenRouter (${modelUsed})`,
+          data: validated
+        });
+      } catch (orErr) {
+        console.warn('OpenRouter failed for generate_insights, trying Groq/Gemini:', orErr.message);
+      }
+    }
 
     if (hasGroq) {
       try {
@@ -958,9 +1012,70 @@ Return strictly a valid JSON object matching this exact structure (no extra text
       return validated;
     };
 
+    const isOpenRouterSelected =
+      requestedProvider === 'openrouter' ||
+      modelId === 'openrouter:nemotron-super-vl-free' ||
+      String(modelId).startsWith('openrouter:');
     const isGroqSelected = requestedProvider === 'groq' || String(modelId).startsWith('openai/');
 
-    if (!isGroqSelected) {
+    if (isOpenRouterSelected) {
+      // Primary: Nemotron 3.5 Super VL (Free) via OpenRouter -> Backup OpenRouter :free -> Groq -> Gemini
+      if (hasOpenRouter) {
+        try {
+          const catalog = await resolveOpenRouterModels();
+          const { text: rawText, modelUsed } = await callOpenRouter({
+            messages: [{ role: 'user', content: chatPrompt }],
+            modelCandidates: Array.from(
+              new Set([...catalog.nemotronChain, ...catalog.backendTextFreeChain])
+            ),
+            jsonMode: true,
+            temperature: 0.2,
+          });
+          const validated = parseChatPayload(rawText);
+          return sendJson(res, 200, {
+            success: true,
+            fallback: false,
+            provider: `Nemotron 3.5 Super VL (${modelUsed})`,
+            source: 'openrouter',
+            data: validated,
+          });
+        } catch (orErr) {
+          console.warn('[AI Router] OpenRouter Nemotron failed, failing over to Groq/Gemini:', orErr.message);
+        }
+      }
+
+      if (hasGroq) {
+        try {
+          const { text: rawText, provider } = await callGroqCascade(chatPrompt, 0.2, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
+          const validated = parseChatPayload(rawText);
+          return sendJson(res, 200, {
+            success: true,
+            fallback: false,
+            provider,
+            source: provider,
+            data: validated,
+          });
+        } catch (groqErr) {
+          console.warn('[AI Router] Groq failover failed for OpenRouter chat:', groqErr.message);
+        }
+      }
+
+      if (hasGemini) {
+        try {
+          const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, DEFAULT_GOOGLE_MODELS);
+          const validated = parseChatPayload(rawText);
+          return sendJson(res, 200, {
+            success: true,
+            fallback: false,
+            provider,
+            source: provider,
+            data: validated,
+          });
+        } catch (googleErr) {
+          console.error('[AI Router] Gemini failover failed for OpenRouter chat:', googleErr.message);
+        }
+      }
+    } else if (!isGroqSelected) {
       // Primary: Requested Google Model (gemini-3.5-flash-lite / gemma-4-31b-it / gemma-4-26b-a4b-it)
       if (hasGemini) {
         const googleQueue = [
@@ -1016,11 +1131,11 @@ Return strictly a valid JSON object matching this exact structure (no extra text
             data: validated
           });
         } catch (groqErr) {
-          console.warn(`[AI Router] Groq selection (${modelId}) failed, failing over to Google:`, groqErr.message);
+          console.warn(`[AI Router] Groq selection (${modelId}) failed, failing over to Google/OpenRouter:`, groqErr.message);
         }
       }
 
-      // Cross-provider failover -> Google (gemini-3.5-flash-lite)
+      // Cross-provider failover -> Google -> OpenRouter
       if (hasGemini) {
         try {
           const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, DEFAULT_GOOGLE_MODELS);
@@ -1033,7 +1148,29 @@ Return strictly a valid JSON object matching this exact structure (no extra text
             data: validated
           });
         } catch (googleErr) {
-          console.error('[AI Router] Google failover failed for assistant_chat:', googleErr.message);
+          console.warn('[AI Router] Google failover failed for assistant_chat, trying OpenRouter:', googleErr.message);
+        }
+      }
+
+      if (hasOpenRouter) {
+        try {
+          const catalog = await resolveOpenRouterModels();
+          const { text: rawText, modelUsed } = await callOpenRouter({
+            messages: [{ role: 'user', content: chatPrompt }],
+            modelCandidates: catalog.backendTextFreeChain,
+            jsonMode: true,
+            temperature: 0.2,
+          });
+          const validated = parseChatPayload(rawText);
+          return sendJson(res, 200, {
+            success: true,
+            fallback: false,
+            provider: `OpenRouter (${modelUsed})`,
+            source: 'openrouter',
+            data: validated,
+          });
+        } catch (orErr) {
+          console.error('[AI Router] OpenRouter failover failed for assistant_chat:', orErr.message);
         }
       }
     }
@@ -1119,7 +1256,41 @@ Return strictly a valid JSON object:
         bulkPrompt,
       ];
 
-      const { text: rawText, provider } = await callGoogleCascade(ai, contents, 0.1, ['gemini-3.5-flash-lite', 'gemma-4-31b-it']);
+      let rawText = '';
+      let provider = '';
+      try {
+        if (hasGemini) {
+          const gRes = await callGoogleCascade(ai, contents, 0.1, ['gemini-3.5-flash-lite', 'gemma-4-31b-it']);
+          rawText = gRes.text;
+          provider = gRes.provider;
+        } else {
+          throw new Error('Gemini Vision not configured');
+        }
+      } catch (geminiErr) {
+        if (!hasOpenRouter) throw geminiErr;
+        console.warn('[AI Router] Gemini Vision failed for scan_bulk_document, failing over to OpenRouter Nemotron VL:', geminiErr.message);
+        const catalog = await resolveOpenRouterModels();
+        const orRes = await callOpenRouter({
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: bulkPrompt },
+                {
+                  type: 'image_url',
+                  image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${cleanBase64}` },
+                },
+              ],
+            },
+          ],
+          modelCandidates: catalog.nemotronChain,
+          jsonMode: true,
+          temperature: 0.1,
+          timeoutMs: 28000,
+        });
+        rawText = orRes.text;
+        provider = `OpenRouter (${orRes.modelUsed})`;
+      }
       const parsed = extractJson(rawText);
 
       const BulkSchema = z.object({
@@ -1274,7 +1445,7 @@ Return strictly a valid JSON object:
     if (list.length === 0) {
       return sendJson(res, 200, { success: true, translations: {} });
     }
-    if (!hasGemini) {
+    if (!hasGemini && !hasGroq && !hasOpenRouter) {
       return sendJson(res, 200, {
         success: false,
         fallback: true,
@@ -1343,31 +1514,77 @@ Inputs:
 ${JSON.stringify(list)}`;
     }
 
-    try {
-      const { text: rawText, provider } = await callGoogleCascade(
-        ai,
-        prompt,
-        0.1,
-        ['gemini-3.5-flash-lite', 'gemma-4-31b-it']
-      );
+    const parseTranslations = (rawText) => {
       const parsed = extractJson(rawText);
-      const map = parsed?.translations && typeof parsed.translations === 'object'
+      return parsed?.translations && typeof parsed.translations === 'object'
         ? parsed.translations
         : (parsed && typeof parsed === 'object' ? parsed : {});
-      return sendJson(res, 200, {
-        success: true,
-        provider,
-        translations: map,
-      });
-    } catch (err) {
-      console.warn('translate_batch failed:', err.message);
-      return sendJson(res, 200, {
-        success: false,
-        fallback: true,
-        translations: {},
-        error: err.message || 'Batch translation failed',
-      });
+    };
+
+    // Primary: OpenRouter multilingual :free pool (preserves Gemini/Groq quotas)
+    if (hasOpenRouter) {
+      try {
+        const catalog = await resolveOpenRouterModels();
+        const { text: rawText, modelUsed } = await callOpenRouter({
+          messages: [{ role: 'user', content: prompt }],
+          modelCandidates: catalog.backendTextFreeChain,
+          jsonMode: true,
+          temperature: 0.1,
+        });
+        return sendJson(res, 200, {
+          success: true,
+          provider: `OpenRouter (${modelUsed})`,
+          translations: parseTranslations(rawText),
+        });
+      } catch (orErr) {
+        console.warn('OpenRouter translate_batch failed, failing over to Groq/Gemini:', orErr.message);
+      }
     }
+
+    // Failover 1: Groq
+    if (hasGroq) {
+      try {
+        const { text: rawText, provider } = await callGroqCascade(prompt, 0.1, DEFAULT_GROQ_MODELS);
+        return sendJson(res, 200, {
+          success: true,
+          provider,
+          translations: parseTranslations(rawText),
+        });
+      } catch (groqErr) {
+        console.warn('Groq translate_batch failed, failing over to Gemini:', groqErr.message);
+      }
+    }
+
+    // Failover 2: Gemini
+    if (hasGemini) {
+      try {
+        const { text: rawText, provider } = await callGoogleCascade(
+          ai,
+          prompt,
+          0.1,
+          ['gemini-3.5-flash-lite', 'gemma-4-31b-it']
+        );
+        return sendJson(res, 200, {
+          success: true,
+          provider,
+          translations: parseTranslations(rawText),
+        });
+      } catch (err) {
+        console.warn('translate_batch failed:', err.message);
+        return sendJson(res, 200, {
+          success: false,
+          fallback: true,
+          translations: {},
+          error: err.message || 'Batch translation failed',
+        });
+      }
+    }
+
+    return sendJson(res, 200, {
+      success: false,
+      fallback: true,
+      translations: {},
+    });
   }
 
   return sendJson(res, 400, { error: `Unsupported action: "${action}"` });
