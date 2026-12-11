@@ -11,6 +11,7 @@ import BakiView from './components/BakiView';
 import TransactionsView from './components/TransactionsView';
 import RevenueView from './components/RevenueView';
 import SmartAssistantChat from './components/SmartAssistantChat';
+import LandingPage from './components/LandingPage';
 import AuthView from './components/AuthView';
 import Toast from './components/Toast';
 import FloatingAiHelper from './components/FloatingAiHelper';
@@ -58,6 +59,7 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [guestView, setGuestView] = useState('landing'); // 'landing' | 'login' | 'signup'
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -210,6 +212,7 @@ export default function App() {
     }
     clearCachedDokanState(user?.id);
     setUser(null);
+    setGuestView('landing');
     setState(createEmptyDokanState());
     showToast(t('toast.signedOut'), 'info');
   };
@@ -372,10 +375,26 @@ export default function App() {
     );
   }
 
-  // AUTH GATE: Protect main Dashboard routes
+  // AUTH GATE: Show commercial Landing Page when unauthenticated, or Auth form when selected
   if (!user) {
+    if (guestView === 'landing') {
+      return (
+        <LandingPage
+          onOpenAuth={(mode) => setGuestView(mode === 'signup' ? 'signup' : 'login')}
+          canInstallApp={canShowInstall}
+          onInstallApp={async () => {
+            const outcome = await promptInstall();
+            if (outcome === 'accepted') {
+              showToast(t('pwa.installedToast'), 'success');
+            }
+          }}
+        />
+      );
+    }
     return (
       <AuthView
+        initialMode={guestView}
+        onBack={() => setGuestView('landing')}
         onAuthSuccess={(authedUser) => setUser(authedUser)}
       />
     );

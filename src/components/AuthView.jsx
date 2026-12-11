@@ -6,6 +6,7 @@ import {
   User,
   Phone,
   ArrowRight,
+  ArrowLeft,
   Sparkles,
   AlertCircle,
   CheckCircle2,
@@ -20,9 +21,9 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useLanguage } from '../i18n/LanguageContext';
 import BrandLogo from './BrandLogo';
 
-export default function AuthView({ onAuthSuccess }) {
+export default function AuthView({ onAuthSuccess, initialMode = 'login', onBack }) {
   const { lang, setLang, t } = useLanguage();
-  const [mode, setMode] = useState('login'); // 'login' | 'signup'
+  const [mode, setMode] = useState(initialMode === 'signup' ? 'signup' : 'login'); // 'login' | 'signup'
   const [shopName, setShopName] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [phone, setPhone] = useState('');
@@ -163,12 +164,24 @@ export default function AuthView({ onAuthSuccess }) {
 
       {/* Right Auth Panel */}
       <main className="lg:col-span-7 flex flex-col items-center justify-center p-5 sm:p-8 relative">
-        {/* Top-Right Language Toggle */}
-        <div className="w-full max-w-md flex items-center justify-between lg:justify-end mb-5">
-          {/* Mobile Brand Pill */}
-          <div className="flex lg:hidden items-center gap-2">
-            <BrandLogo size="sm" />
-            <span className="font-extrabold text-slate-900 text-base">{t('appName')}</span>
+        {/* Top-Right Language Toggle + Back to Landing */}
+        <div className="w-full max-w-md flex items-center justify-between mb-5 gap-2">
+          <div className="flex items-center gap-2">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#E2EBE7] hover:bg-emerald-50 text-[#054437] text-xs font-bold transition shadow-2xs"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{t('landing.backToHome')}</span>
+              </button>
+            )}
+            {/* Mobile Brand Pill */}
+            <div className="flex lg:hidden items-center gap-2">
+              <BrandLogo size="sm" />
+              <span className="font-extrabold text-slate-900 text-base">{t('appName')}</span>
+            </div>
           </div>
 
           <div
