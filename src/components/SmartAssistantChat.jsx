@@ -642,16 +642,15 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
       persistSessions(afterSessions);
     } catch (err) {
       console.error('AI Assistant chat error:', err);
-      const safeErrorText =
-        lang === 'bn'
-          ? 'দুঃখিত, এই মুহূর্তে উত্তর দিতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।'
-          : 'Sorry, I could not process your request right now. Please try again.';
+      const safeErrorText = t('network.timeoutError');
       const errMsg = {
         id: `msg-${Date.now()}-err`,
         role: 'assistant',
         content: safeErrorText,
         provider: 'System',
         mode: 'answer',
+        isError: true,
+        retryText: text,
         createdAt: new Date().toISOString(),
       };
       const afterSessions = workingSessions.map(s =>
@@ -970,6 +969,16 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                       ) : (
                         <>
                           <MarkdownMessage content={msg.content} />
+                          {msg.isError && msg.retryText && (
+                            <button
+                              type="button"
+                              disabled={isSending}
+                              onClick={() => handleSendMessage(msg.retryText)}
+                              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#054437] border border-emerald-200 text-xs font-bold transition"
+                            >
+                              {t('network.tryAgain')}
+                            </button>
+                          )}
                           {msg.mode === 'action' && msg.proposedAction && (
                             <ActionConfirmationCard
                               action={msg.proposedAction}

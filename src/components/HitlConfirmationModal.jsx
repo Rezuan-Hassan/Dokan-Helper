@@ -51,6 +51,7 @@ export default function HitlConfirmationModal({
     matchedInventoryId: '',
     category: 'General'
   });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (parsedResult?.parsed) {
@@ -132,23 +133,29 @@ export default function HitlConfirmationModal({
     });
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    const totalAmt = Number(formData.total_amount ?? formData.amount) || 0;
-    const paidAmt = Math.max(0, Math.min(totalAmt, Number(formData.paid_amount) || 0));
-    const dueAmt = Math.max(0, totalAmt - paidAmt);
-    onConfirm({
-      ...formData,
-      amount: totalAmt,
-      total_amount: totalAmt,
-      paid_amount: paidAmt,
-      due_amount: dueAmt,
-      quantity: formData.items[0]?.quantity ?? (formData.quantity ? Number(formData.quantity) : null),
-      unit: formData.items[0]?.unit || formData.unit,
-      matchedInventoryId: formData.items[0]?.matchedItemId || formData.matchedInventoryId || null,
-      matchedItem: formData.items[0]?.item_name || formData.title,
-      paymentMethod: paidAmt > 0 && dueAmt > 0 ? 'Split' : (dueAmt > 0 && paidAmt === 0 ? 'Baki' : formData.paymentMethod),
-    });
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const totalAmt = Number(formData.total_amount ?? formData.amount) || 0;
+      const paidAmt = Math.max(0, Math.min(totalAmt, Number(formData.paid_amount) || 0));
+      const dueAmt = Math.max(0, totalAmt - paidAmt);
+      await onConfirm({
+        ...formData,
+        amount: totalAmt,
+        total_amount: totalAmt,
+        paid_amount: paidAmt,
+        due_amount: dueAmt,
+        quantity: formData.items[0]?.quantity ?? (formData.quantity ? Number(formData.quantity) : null),
+        unit: formData.items[0]?.unit || formData.unit,
+        matchedInventoryId: formData.items[0]?.matchedItemId || formData.matchedInventoryId || null,
+        matchedItem: formData.items[0]?.item_name || formData.title,
+        paymentMethod: paidAmt > 0 && dueAmt > 0 ? 'Split' : (dueAmt > 0 && paidAmt === 0 ? 'Baki' : formData.paymentMethod),
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const matchedItemObj = inventoryList.find(i => i.id === formData.matchedInventoryId);
@@ -223,7 +230,7 @@ export default function HitlConfirmationModal({
         )}
 
         {/* Editable Form */}
-        <form onSubmit={handleSave} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+        <form onSubmit={handleSave} className="p-5 space-y-4 max-h-[80dvh] overflow-y-auto">
           {/* Action Type Selector */}
           <div>
             <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
@@ -378,7 +385,7 @@ export default function HitlConfirmationModal({
             </button>
             <button
               type="submit"
-              disabled={missingRequiredBakiInfo || hasMissingSalePrice}
+              disabled={isSubmitting || missingRequiredBakiInfo || hasMissingSalePrice}
               className="px-5 py-2 rounded-xl text-xs font-bold bg-[#10B981] hover:bg-[#16B381] disabled:bg-slate-300 disabled:cursor-not-allowed text-white shadow-xs flex items-center gap-1.5 transition active:scale-95"
             >
               <CheckCircle className="w-3.5 h-3.5" />

@@ -83,6 +83,21 @@ const BENGALI_DIGIT_MAP = {
   '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9'
 };
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out on slow network. Please try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(id);
+  }
+}
+
 /**
  * Normalizes text and converts Bengali numerals (০-৯) to standard English numbers (0-9)
  */
@@ -543,7 +558,7 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
   };
 
   try {
-    const res = await fetch('/api/gemini', {
+    const res = await fetchWithTimeout('/api/gemini', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -553,7 +568,7 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
           context
         }
       })
-    });
+    }, 25000);
 
     if (res.ok) {
       const json = await res.json();
@@ -1320,7 +1335,7 @@ export async function askShopQuestion(question, state) {
   const retrievedContext = hybridRetrieve(question, state);
 
   try {
-    const res = await fetch('/api/gemini', {
+    const res = await fetchWithTimeout('/api/gemini', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1330,7 +1345,7 @@ export async function askShopQuestion(question, state) {
           retrievedContext
         }
       })
-    });
+    }, 25000);
 
     if (res.ok) {
       const json = await res.json();
@@ -1493,7 +1508,7 @@ export async function sendAssistantChat({
   };
 
   try {
-    const res = await fetch('/api/gemini', {
+    const res = await fetchWithTimeout('/api/gemini', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1507,7 +1522,7 @@ export async function sendAssistantChat({
           lang,
         },
       }),
-    });
+    }, 25000);
 
     if (res.ok) {
       const json = await res.json();
@@ -1632,14 +1647,14 @@ export async function scanBulkDocument({
     throw new Error('Please upload or capture a photo first.');
   }
 
-  const res = await fetch('/api/gemini', {
+  const res = await fetchWithTimeout('/api/gemini', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'scan_bulk_document',
       payload: { image, mimeType, scanMode, existingItems, existingCustomers },
     }),
-  });
+  }, 35000);
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');

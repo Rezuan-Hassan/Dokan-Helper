@@ -264,6 +264,11 @@ export function calculateTransactionTotals(rawAction = {}, inventory = []) {
       paidAmount = totalAmount;
     }
 
+    if (totalAmount > 0 && paidAmount > totalAmount) {
+      paidAmount = totalAmount;
+      dueAmount = 0;
+    }
+
     if (paidAmount > 0 && dueAmount > 0) {
       paymentMethod = 'Split';
     } else if (dueAmount > 0 && paidAmount === 0) {

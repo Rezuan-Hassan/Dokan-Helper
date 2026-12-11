@@ -57,6 +57,21 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   // AI & Confirmation Modals
   const [isProcessingCommand, setIsProcessingCommand] = useState(false);
@@ -355,7 +370,7 @@ export default function App() {
 
   return (
     <ShopProfileProvider user={user}>
-      <div className="min-h-screen bg-[#F4F7F6] text-slate-800 flex font-sans">
+      <div className="min-h-screen bg-[#F4F7F6] text-slate-800 flex font-sans overflow-x-hidden">
         {/* Sidebar */}
         <Sidebar
           currentTab={currentTab}
@@ -394,6 +409,13 @@ export default function App() {
               }
             }}
           />
+
+        {/* Offline Banner (only shown when disconnected) */}
+        {!isOnline && (
+          <div className="bg-amber-500 text-white text-xs font-semibold px-4 py-2 text-center shadow-xs">
+            {t('network.offlineBanner')}
+          </div>
+        )}
 
         {/* Content Container */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
