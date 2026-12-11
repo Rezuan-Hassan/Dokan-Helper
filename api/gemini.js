@@ -525,7 +525,8 @@ PARSING RULES & INSTRUCTIONS:
 3. MULTI-ITEM, BANGLADESHI UNITS & SPLIT PAYMENT EXTRACTION:
    - Convert Bengali numerals (০-৯) to 0-9. Preserve Bangladeshi retail units like "kg", "powa", "gm", "bosta", "L", "ml", "hali", "dozen", "pcs", "packs".
    - "items": ALWAYS return an array of objects (even for 1 item):
-     { "matchedItemId": string | null, "item_name": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "unit_price": number, "line_total": number }
+     { "matchedItemId": string | null, "item_name": string, "name_en": string, "name_bn": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "unit_price": number, "line_total": number }
+     - ALWAYS populate BOTH "name_en" (clean English grocery name, e.g. "Wheat", "Mustard Oil", "Miniket Rice") AND "name_bn" (authentic Bangladeshi Bangla meaning — NEVER phonetic transliteration like "হুইট" for Wheat; "Wheat" MUST be "গম", "Salt" MUST be "লবণ", "Flour" MUST be "আটা"/"ময়দা", "Pran Mustard Oil" -> "প্রাণ সরিষার তেল").
    - When adding stock/items to inventory (e.g. "Miniket Chal buy_price 65 sell_price 80 stock 20 kg add koro"), set "type": "restock", populate both "buy_price" and "sell_price" on each item, set "unit_price" = "buy_price", compute "line_total" = quantity * buy_price, set "due_amount": 0, and NEVER set "customerName" or "due_amount" > 0 for "restock" or "expense".
    - If the user specifies buy price / kina dam AND/OR sell price / bikri dam, ALWAYS extract both numbers into "buy_price" and "sell_price".
    - If the user does NOT explicitly mention a price/amount for an item (e.g. "10 kg sugar stock koresi"), set "buy_price": 0, "sell_price": 0, "unit_price": 0, and "line_total": 0 — NEVER guess or invent a random price.
@@ -555,6 +556,8 @@ Return strictly a valid JSON object matching this schema (no extra prose):
     {
       "matchedItemId": string | null,
       "item_name": string,
+      "name_en": string,
+      "name_bn": string,
       "quantity": number,
       "unit": string,
       "buy_price": number,
@@ -898,8 +901,8 @@ INSTRUCTIONS:
 3. If "mode" === "action", populate "proposedAction" supporting BOTH single-item and multi-item/split-payment commands:
    - "type": "sale" | "expense" | "baki_add" | "baki_payment" | "restock"
    - "items": ALWAYS include an array of items (1 item for single-item commands, N items for multi-item carts):
-     { "matchedItemId": string | null, "item_name": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "unit_price": number, "line_total": number }
-     Preserve Bangladeshi units like "kg", "powa", "gm", "bosta", "L", "ml", "hali", "dozen", "pcs", "packs".
+     { "matchedItemId": string | null, "item_name": string, "name_en": string, "name_bn": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "unit_price": number, "line_total": number }
+     Preserve Bangladeshi units like "kg", "powa", "gm", "bosta", "L", "ml", "hali", "dozen", "pcs", "packs". Always populate both "name_en" (e.g. "Wheat") and authentic semantic "name_bn" (e.g. "গম", NEVER phonetic "হুইট").
    - When the user specifies buy price / kina dam AND/OR sell price / bikri dam (e.g. "Miniket Chal buy_price 65 sell_price 80 stock 20 kg add koro"), set "type": "restock", ALWAYS extract both numbers into "buy_price" and "sell_price", set "unit_price": buy_price, compute "line_total": quantity * buy_price, set "due_amount": 0, and NEVER set "customer_name" or "due_amount" > 0 for "restock" or "expense".
    - If the user does NOT mention a price/amount (e.g. "10 kg sugar stock koresi"), set "buy_price": 0, "sell_price": 0, "unit_price": 0, "line_total": 0, and "total_amount": 0 — NEVER guess or invent a random price.
    - "total_amount": sum of line_totals (or total stated by user, or 0 if unmentioned).
@@ -1092,8 +1095,9 @@ RULES:
 4. Extract ONLY rows you can actually read. If the photo is blurry, blank, or unreadable, return "rows": [] and explain why in "summary". NEVER invent or hallucinate fake rows.
 5. Row schemas by detectedMode:
    - For "baki_khata": { "customer_name": string, "phone": string, "due_amount": number, "note": string, "confidence": "high" | "low" }
-   - For "wholesale_memo": { "item_name": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "line_total": number, "supplier": string, "confidence": "high" | "low" }
-   - For "sales_sheet": { "item_name": string, "quantity": number, "unit": string, "amount": number, "paid_status": "paid" | "baki", "customer_name": string, "confidence": "high" | "low" }
+   - For "wholesale_memo": { "item_name": string, "name_en": string, "name_bn": string, "quantity": number, "unit": string, "buy_price": number, "sell_price": number, "line_total": number, "supplier": string, "confidence": "high" | "low" }
+   - For "sales_sheet": { "item_name": string, "name_en": string, "name_bn": string, "quantity": number, "unit": string, "amount": number, "paid_status": "paid" | "baki", "customer_name": string, "confidence": "high" | "low" }
+   (For product items, ALWAYS include both "name_en" and authentic semantic Bangladeshi Bangla "name_bn", e.g., "Wheat" -> "গম", NEVER phonetic "হুইট".)
 6. Mark "confidence": "low" if handwriting is ambiguous or numbers are faint; otherwise "high".
 7. Keep "summary" in the document's/user's natural language (Bangla script if Bangla document, English/Banglish otherwise) as a warm 1-line summary.
 
@@ -1262,7 +1266,7 @@ Return strictly a valid JSON object:
   // ACTION 8: translate_batch (Dynamic Product/Customer/Expense Localization)
   // ==========================================================================
   if (action === 'translate_batch') {
-    const { texts = [], targetLang = 'bn' } = payload || {};
+    const { texts = [], targetLang = 'bn', type = 'person_or_shop' } = payload || {};
     const list = Array.isArray(texts)
       ? Array.from(new Set(texts.map((t) => String(t || '').trim()).filter(Boolean))).slice(0, 50)
       : [];
@@ -1279,12 +1283,46 @@ Return strictly a valid JSON object:
     }
 
     const isTargetBn = String(targetLang || 'bn').toLowerCase() === 'bn';
-    const prompt = isTargetBn
-      ? `You are a Bangladeshi retail grocery & accounting translator.
+    const isProductMode = String(type || '').toLowerCase() === 'product';
+
+    let prompt;
+    if (isProductMode) {
+      prompt = isTargetBn
+        ? `You are a Bangladeshi retail grocery & product translator.
+Translate each product name BY TRUE MEANING into natural Bangladeshi grocery Bangla (বাংলা).
+CRITICAL RULES:
+- NEVER phonetically transliterate English grocery/commodity words into Bangla script!
+  * "Wheat" MUST be "গম" (NEVER "হুইট")
+  * "Salt" MUST be "লবণ" (NEVER "সল্ট")
+  * "Flour" / "Wheat Flour" MUST be "আটা" or "ময়দা" (NEVER "ফ্লাওয়ার")
+  * "Mustard Oil" MUST be "সরিষার তেল"
+  * "Turmeric" MUST be "হলুদ"
+  * "Red Lentils" / "Lentils" MUST be "মসুর ডাল" / "ডাল"
+  * "Farm Eggs" MUST be "ফার্মের ডিম"
+- For Brand + Item combos, transliterate ONLY the proper brand name and translate the product noun by meaning (e.g., "Pran Mustard Oil" -> "প্রাণ সরিষার তেল", "ACI Pure Salt" -> "এসিআই পিওর লবণ").
+- NEVER leave English/Latin letters in the Bangla output.
+- Return strictly a valid JSON object mapping each exact input string to its authentic Bangla product name:
+{"translations": {"exact input": "বাংলা নাম"}}
+
+Inputs:
+${JSON.stringify(list)}`
+        : `You are a Bangladeshi retail grocery & product translator.
+Translate each product name BY TRUE MEANING into clean, natural English.
+Rules:
+- "গম" -> "Wheat", "মিনিকেট চাল" -> "Miniket Rice", "সরিষার তেল" -> "Mustard Oil", "মসুর ডাল" -> "Red Lentils", "লবণ" -> "Salt", "চিনি" -> "Sugar".
+- Keep brand names cleanly capitalized in English (e.g., "প্রাণ সরিষার তেল" -> "Pran Mustard Oil").
+- Return strictly a valid JSON object mapping each exact input string to its English product name:
+{"translations": {"exact input": "English Name"}}
+
+Inputs:
+${JSON.stringify(list)}`;
+    } else {
+      prompt = isTargetBn
+        ? `You are a Bangladeshi retail & accounting translator.
 Translate or naturally transliterate each string into pure, natural Bangladeshi Bangla script (বাংলা).
 Rules:
-- For grocery/retail products, brands, and expense descriptions: use natural Bangladeshi Bangla (e.g., "Mustard Oil" -> "সরিষার তেল", "Miniket Rice" -> "মিনিকেট চাল", "Shop Rent" -> "দোকান ভাড়া", "Ispahani Tea" -> "ইস্পাহানি চা").
 - For person/customer/shop names: transliterate phonetically into natural Bangla script (e.g., "Rakibul Islam" -> "রকিবুল ইসলাম", "Bismillah Enterprise" -> "বিসমিল্লাহ এন্টারপ্রাইজ").
+- For expense/transaction descriptions: translate naturally into Bangladeshi Bangla (e.g., "Shop Rent" -> "দোকান ভাড়া", "Electricity Bill" -> "বিদ্যুৎ বিল").
 - Convert any digits to Bangla digits (০-৯) if appropriate, or keep numbers clean.
 - NEVER leave English/Latin letters in the Bangla output.
 - Return strictly a valid JSON object mapping each exact input string to its translated Bangla string:
@@ -1292,17 +1330,18 @@ Rules:
 
 Inputs:
 ${JSON.stringify(list)}`
-      : `You are a Bangladeshi retail grocery & accounting translator.
+        : `You are a Bangladeshi retail & accounting translator.
 Translate or naturally transliterate each string into clean, natural English.
 Rules:
-- For grocery/retail products, brands, and expense descriptions: use clean English (e.g., "মিনিকেট চাল" -> "Miniket Rice", "সরিষার তেল" -> "Mustard Oil", "দোকান ভাড়া" -> "Shop Rent").
 - For person/customer/shop names: transliterate phonetically into clean Title Case English (e.g., "রকিবুল ইসলাম" -> "Rakibul Islam").
+- For expense/transaction descriptions: translate cleanly (e.g., "দোকান ভাড়া" -> "Shop Rent").
 - Convert any Bangla digits (০-৯) to standard ASCII digits (0-9).
 - Return strictly a valid JSON object mapping each exact input string to its English string:
 {"translations": {"exact input": "English translation"}}
 
 Inputs:
 ${JSON.stringify(list)}`;
+    }
 
     try {
       const { text: rawText, provider } = await callGoogleCascade(

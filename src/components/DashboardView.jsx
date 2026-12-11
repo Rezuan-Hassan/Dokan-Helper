@@ -61,7 +61,7 @@ export default function DashboardView({
   onQuickCheckout,
 }) {
   const { t, lang } = useLanguage();
-  const { td, fc, fn, fnum, fd, lu, lc } = useLocalize();
+  const { td, tp, fc, fn, fnum, fd, lu, lc } = useLocalize();
   const { profile, loadingProfile } = useShopProfile();
   const [chartType, setChartType] = useState('area');
   const [productSearch, setProductSearch] = useState('');
@@ -180,11 +180,13 @@ export default function DashboardView({
         const matchesSearch =
           !productSearch.trim() ||
           item.name.toLowerCase().includes(productSearch.toLowerCase()) ||
-          String(td(item.name) || '').toLowerCase().includes(productSearch.toLowerCase());
+          String(item.nameEn || '').toLowerCase().includes(productSearch.toLowerCase()) ||
+          String(item.nameBn || '').toLowerCase().includes(productSearch.toLowerCase()) ||
+          String(tp(item) || '').toLowerCase().includes(productSearch.toLowerCase());
         return matchesCat && matchesSearch;
       })
       .slice(0, 8);
-  }, [state.inventory, selectedCategory, productSearch, td]);
+  }, [state.inventory, selectedCategory, productSearch, tp]);
 
   const addToCart = (item) => {
     setCart((prev) => {
@@ -524,7 +526,7 @@ export default function DashboardView({
                         <ProductBadgeIcon name={prod.name} size="md" />
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-slate-800 truncate">
-                            {td(prod.name)}
+                            {tp(prod.name)}
                           </div>
                           <div className="text-[11px] text-slate-400">
                             {t('dashboard.unitsSold', { qty: fnum(prod.qty), unit: lu(prod.unit) })}
@@ -655,7 +657,7 @@ export default function DashboardView({
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-slate-900 truncate">
-                              {td(item.name)}
+                              {tp(item)}
                             </div>
                             <div
                               className={`text-[11px] font-semibold ${
@@ -757,7 +759,7 @@ export default function DashboardView({
                   <ProductBadgeIcon name={item.name} category={item.category} size="sm" />
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-800">
-                      {td(item.name)}
+                      {tp(item)}
                     </div>
                     <div className="flex items-center justify-between mt-1 text-[11px]">
                       <span className="font-bold text-[#10B981]">
@@ -794,7 +796,7 @@ export default function DashboardView({
                       <ProductBadgeIcon name={c.item_name} size="sm" />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-slate-800 truncate">
-                          {td(c.item_name)}
+                          {tp(c)}
                         </div>
                       <div className="flex items-center gap-1.5 mt-1">
                         <button

@@ -17,6 +17,11 @@ import {
   findInventoryMatch,
   calculateTransactionTotals,
 } from '../utils/calculations';
+import {
+  hasBengaliLetters,
+  hasLatinLetters,
+  resolveWithDictionary,
+} from '../utils/localize';
 
 // -------------------------------------------------------------
 // STRICT SUPABASE SCHEMA WHITELIST & PAYLOAD SANITIZER
@@ -27,6 +32,8 @@ const ALLOWED_COLUMNS = {
   inventory: [
     'user_id',
     'name',
+    'name_en',
+    'name_bn',
     'category',
     'quantity',
     'unit',
@@ -235,7 +242,10 @@ function mapInventoryRow(row) {
   return {
     id: row.id,
     name: row.name || 'Unnamed Item',
-    nameBn: '',
+    nameEn: row.name_en || '',
+    nameBn: row.name_bn || '',
+    name_en: row.name_en || '',
+    name_bn: row.name_bn || '',
     category: row.category || 'General',
     stock: Math.max(0, Number(row.quantity) || 0),
     unit: row.unit || 'pcs',
@@ -1175,6 +1185,20 @@ export async function addInventoryItem(itemData, userId) {
   const cleanName = (itemData.name || '').trim();
   if (!cleanName) throw new Error('Product name is required.');
 
+  // Resolve dual EN/BN names cleanly
+  let nameEn = String(itemData.nameEn || itemData.name_en || '').trim();
+  let nameBn = String(itemData.nameBn || itemData.name_bn || '').trim();
+  if (!nameEn && hasLatinLetters(cleanName)) nameEn = cleanName;
+  if (!nameBn && hasBengaliLetters(cleanName)) nameBn = cleanName;
+  if (!nameBn && nameEn) {
+    const dict = resolveWithDictionary(nameEn, 'bn');
+    if (dict.exact && dict.resolved) nameBn = dict.resolved;
+  }
+  if (!nameEn && nameBn) {
+    const dict = resolveWithDictionary(nameBn, 'en');
+    if (dict.exact && dict.resolved) nameEn = dict.resolved;
+  }
+
   const nowIso = new Date().toISOString();
   const addedQty = Math.max(0, Number(itemData.stock) || 0);
 
@@ -1187,37 +1211,52 @@ export async function addInventoryItem(itemData, userId) {
     .maybeSingle();
 
   if (existing) {
+    const updateBody = sanitizePayload('inventory', {
+      quantity: Math.max(0, Number(existing.quantity || 0) + addedQty),
+      buy_price: itemData.costPrice ? Number(itemData.costPrice) : existing.buy_price,
+      sell_price: itemData.sellingPrice ? Number(itemData.sellingPrice) : existing.sell_price,
+      name_en: nameEn || existing.name_en || undefined,
+      name_bn: nameBn || existing.name_bn || undefined,
+      updated_at: nowIso,
+    });
     const { error: updateErr } = await supabase
       .from('inventory')
-      .update(
-        sanitizePayload('inventory', {
-          quantity: Math.max(0, Number(existing.quantity || 0) + addedQty),
-          buy_price: itemData.costPrice ? Number(itemData.costPrice) : existing.buy_price,
-          sell_price: itemData.sellingPrice ? Number(itemData.sellingPrice) : existing.sell_price,
-          updated_at: nowIso,
-        })
-      )
+      .update(updateBody)
       .eq('id', existing.id)
       .eq('user_id', userId);
-    if (updateErr) throw updateErr;
+    if (updateErr) {
+      // Fallback if name_en/name_bn columns are not yet on table
+      delete updateBody.name_en;
+      delete updateBody.name_bn;
+      const { error: retryErr } = await supabase
+        .from('inventory')
+        .update(updateBody)
+        .eq('id', existing.id)
+        .eq('user_id', userId);
+      if (retryErr) throw retryErr;
+    }
   } else {
-    const { error } = await supabase
-      .from('inventory')
-      .insert(
-        sanitizePayload('inventory', {
-          user_id: userId,
-          name: cleanName,
-          category: itemData.category || 'General',
-          quantity: addedQty,
-          unit: itemData.unit || 'pcs',
-          buy_price: Math.max(0, Number(itemData.costPrice) || 0),
-          sell_price: Math.max(0, Number(itemData.sellingPrice) || 0),
-          low_stock_threshold: Math.max(0, Number(itemData.lowStockThreshold) || 5),
-          supplier: itemData.supplier || null,
-          updated_at: nowIso,
-        })
-      );
-    if (error) throw error;
+    const insertBody = sanitizePayload('inventory', {
+      user_id: userId,
+      name: nameEn || cleanName,
+      name_en: nameEn || undefined,
+      name_bn: nameBn || undefined,
+      category: itemData.category || 'General',
+      quantity: addedQty,
+      unit: itemData.unit || 'pcs',
+      buy_price: Math.max(0, Number(itemData.costPrice) || 0),
+      sell_price: Math.max(0, Number(itemData.sellingPrice) || 0),
+      low_stock_threshold: Math.max(0, Number(itemData.lowStockThreshold) || 5),
+      supplier: itemData.supplier || null,
+      updated_at: nowIso,
+    });
+    const { error } = await supabase.from('inventory').insert(insertBody);
+    if (error) {
+      delete insertBody.name_en;
+      delete insertBody.name_bn;
+      const { error: retryErr } = await supabase.from('inventory').insert(insertBody);
+      if (retryErr) throw retryErr;
+    }
   }
 
   const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });

@@ -21,12 +21,15 @@ import {
   localizeStatus,
   resolveWithDictionary,
   localizeDynamicText,
+  getProductDisplayName,
 } from '../utils/localize';
 
-const CACHE_STORAGE_KEY = 'dokan_dynamic_i18n_v1';
+const CACHE_STORAGE_KEY = 'dokan_dynamic_i18n_v2';
+const LEGACY_CACHE_KEY = 'dokan_dynamic_i18n_v1';
 
 function loadCache() {
   try {
+    localStorage.removeItem(LEGACY_CACHE_KEY);
     const raw = localStorage.getItem(CACHE_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
@@ -50,7 +53,8 @@ export function DynamicTranslationProvider({ children }) {
   const { lang } = useLanguage();
   const [cache, setCache] = useState(() => loadCache());
   const cacheRef = useRef(cache);
-  const pendingSetRef = useRef(new Set());
+  const pendingPersonRef = useRef(new Set());
+  const pendingProductRef = useRef(new Set());
   const inFlightSetRef = useRef(new Set());
   const timerRef = useRef(null);
 
@@ -58,13 +62,14 @@ export function DynamicTranslationProvider({ children }) {
     cacheRef.current = cache;
   }, [cache]);
 
-  const flushBatch = useCallback(async (targetLang) => {
-    const batch = Array.from(pendingSetRef.current).slice(0, 40);
+  const flushBatchForType = useCallback(async (targetLang, type) => {
+    const queueRef = type === 'product' ? pendingProductRef : pendingPersonRef;
+    const batch = Array.from(queueRef.current).slice(0, 40);
     if (batch.length === 0) return;
 
     for (const item of batch) {
-      pendingSetRef.current.delete(item);
-      inFlightSetRef.current.add(`${targetLang}:${item}`);
+      queueRef.current.delete(item);
+      inFlightSetRef.current.add(`${type}:${targetLang}:${item}`);
     }
 
     try {
@@ -73,7 +78,7 @@ export function DynamicTranslationProvider({ children }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'translate_batch',
-          payload: { texts: batch, targetLang },
+          payload: { texts: batch, targetLang, type },
         }),
       });
 
@@ -87,7 +92,7 @@ export function DynamicTranslationProvider({ children }) {
           for (const orig of batch) {
             const translated = map[orig];
             if (translated && typeof translated === 'string' && translated.trim()) {
-              const key = `${targetLang}:${orig}`;
+              const key = `${type}:${targetLang}:${orig}`;
               if (next[key] !== translated.trim()) {
                 next[key] = translated.trim();
                 changed = true;
@@ -102,44 +107,63 @@ export function DynamicTranslationProvider({ children }) {
         });
       }
     } catch {
-      // Silent fail: Layer 3 fallback stays active
+      // Silent fail
     } finally {
       for (const item of batch) {
-        inFlightSetRef.current.delete(`${targetLang}:${item}`);
+        inFlightSetRef.current.delete(`${type}:${targetLang}:${item}`);
       }
-      if (pendingSetRef.current.size > 0) {
-        timerRef.current = setTimeout(() => flushBatch(targetLang), 250);
+      if (pendingProductRef.current.size > 0 || pendingPersonRef.current.size > 0) {
+        timerRef.current = setTimeout(() => {
+          flushBatchForType(targetLang, 'product');
+          flushBatchForType(targetLang, 'person_or_shop');
+        }, 250);
       }
     }
   }, []);
 
-  const registerTexts = useCallback(
-    (texts = []) => {
+  const queueTexts = useCallback(
+    (texts = [], type = 'person_or_shop') => {
       if (!Array.isArray(texts) || texts.length === 0) return;
+      const queueRef = type === 'product' ? pendingProductRef : pendingPersonRef;
       let added = false;
+
       for (const rawItem of texts) {
         const clean = String(rawItem || '').trim();
         if (!clean) continue;
-        const key = `${lang}:${clean}`;
+        const key = `${type}:${lang}:${clean}`;
         if (cacheRef.current[key]) continue;
         if (inFlightSetRef.current.has(key)) continue;
-        if (pendingSetRef.current.has(clean)) continue;
+        if (queueRef.current.has(clean)) continue;
         const dict = resolveWithDictionary(clean, lang);
         if (dict.exact) continue;
-        pendingSetRef.current.add(clean);
+        queueRef.current.add(clean);
         added = true;
       }
 
       if (added) {
         if (timerRef.current) clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => flushBatch(lang), 180);
+        timerRef.current = setTimeout(() => {
+          flushBatchForType(lang, 'product');
+          flushBatchForType(lang, 'person_or_shop');
+        }, 180);
       }
     },
-    [lang, flushBatch]
+    [lang, flushBatchForType]
+  );
+
+  const registerTexts = useCallback(
+    (texts = []) => queueTexts(texts, 'person_or_shop'),
+    [queueTexts]
+  );
+
+  const registerProducts = useCallback(
+    (texts = []) => queueTexts(texts, 'product'),
+    [queueTexts]
   );
 
   useEffect(() => {
-    pendingSetRef.current.clear();
+    pendingPersonRef.current.clear();
+    pendingProductRef.current.clear();
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -150,25 +174,67 @@ export function DynamicTranslationProvider({ children }) {
     (text) => {
       const clean = String(text || '').trim();
       if (!clean) return '';
-      const key = `${lang}:${clean}`;
+      const key = `person_or_shop:${lang}:${clean}`;
       if (!cacheRef.current[key] && !inFlightSetRef.current.has(key)) {
         const dict = resolveWithDictionary(clean, lang);
-        if (!dict.exact && !pendingSetRef.current.has(clean)) {
-          pendingSetRef.current.add(clean);
+        if (!dict.exact && !pendingPersonRef.current.has(clean)) {
+          pendingPersonRef.current.add(clean);
           if (timerRef.current) clearTimeout(timerRef.current);
-          timerRef.current = setTimeout(() => flushBatch(lang), 180);
+          timerRef.current = setTimeout(() => {
+            flushBatchForType(lang, 'product');
+            flushBatchForType(lang, 'person_or_shop');
+          }, 180);
         }
       }
-      return localizeDynamicText(clean, lang, cache);
+      return localizeDynamicText(clean, lang, cache, 'person_or_shop');
     },
-    [lang, cache, flushBatch]
+    [lang, cache, flushBatchForType]
+  );
+
+  const tp = useCallback(
+    (itemOrName) => {
+      if (!itemOrName) return '';
+      const resolved = getProductDisplayName(itemOrName, lang, cache);
+      const sourceText =
+        typeof itemOrName === 'string'
+          ? itemOrName.trim()
+          : String(
+              lang === 'bn'
+                ? itemOrName.name_en || itemOrName.nameEn || itemOrName.name || itemOrName.item_name || ''
+                : itemOrName.name_bn || itemOrName.nameBn || itemOrName.name || itemOrName.item_name || ''
+            ).trim();
+
+      if (sourceText) {
+        const hasTarget =
+          typeof itemOrName === 'object' &&
+          ((lang === 'bn' && itemOrName.name_bn) || (lang === 'en' && itemOrName.name_en));
+        if (!hasTarget) {
+          const key = `product:${lang}:${sourceText}`;
+          if (!cacheRef.current[key] && !inFlightSetRef.current.has(key)) {
+            const dict = resolveWithDictionary(sourceText, lang);
+            if (!dict.exact && !pendingProductRef.current.has(sourceText)) {
+              pendingProductRef.current.add(sourceText);
+              if (timerRef.current) clearTimeout(timerRef.current);
+              timerRef.current = setTimeout(() => {
+                flushBatchForType(lang, 'product');
+                flushBatchForType(lang, 'person_or_shop');
+              }, 180);
+            }
+          }
+        }
+      }
+      return resolved;
+    },
+    [lang, cache, flushBatchForType]
   );
 
   const value = useMemo(
     () => ({
       lang,
       td,
+      tp,
       registerTexts,
+      registerProducts,
       fn: (val) => toLocalizedDigits(val, lang),
       fnum: (val, decimals) => formatNumber(val, lang, decimals),
       fc: (amount) => formatCurrency(amount, lang),
@@ -180,7 +246,7 @@ export function DynamicTranslationProvider({ children }) {
       lpm: (method) => localizePaymentMethod(method, lang),
       ls: (status) => localizeStatus(status, lang),
     }),
-    [lang, td, registerTexts]
+    [lang, td, tp, registerTexts, registerProducts]
   );
 
   return (
@@ -196,8 +262,10 @@ export function useLocalize() {
   if (ctx) return ctx;
   return {
     lang,
-    td: (text) => localizeDynamicText(text, lang, {}),
+    td: (text) => localizeDynamicText(text, lang, {}, 'person_or_shop'),
+    tp: (item) => getProductDisplayName(item, lang, {}),
     registerTexts: () => {},
+    registerProducts: () => {},
     fn: (val) => toLocalizedDigits(val, lang),
     fnum: (val, decimals) => formatNumber(val, lang, decimals),
     fc: (amount) => formatCurrency(amount, lang),

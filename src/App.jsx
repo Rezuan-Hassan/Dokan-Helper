@@ -41,7 +41,7 @@ import {
 
 export default function App() {
   const { t, lang } = useLanguage();
-  const { registerTexts } = useLocalize();
+  const { registerTexts, registerProducts } = useLocalize();
   const {
     canShowInstall,
     showIosGuide,
@@ -165,32 +165,36 @@ export default function App() {
 
   // Pre-warm Layer 2 AI batch translation for all dynamic shop records when data or language changes
   useEffect(() => {
-    const texts = [];
-    if (state?.shopInfo?.name) texts.push(state.shopInfo.name);
-    if (state?.shopInfo?.proprietor) texts.push(state.shopInfo.proprietor);
+    const personTexts = [];
+    const productTexts = [];
+    if (state?.shopInfo?.name) personTexts.push(state.shopInfo.name);
+    if (state?.shopInfo?.proprietor) personTexts.push(state.shopInfo.proprietor);
     (state?.inventory || []).forEach((item) => {
-      if (item?.name) texts.push(item.name);
-      if (item?.category) texts.push(item.category);
+      if (item?.name) productTexts.push(item.name);
+      if (item?.category) personTexts.push(item.category);
     });
     (state?.customersBaki || []).forEach((cust) => {
-      if (cust?.customerName) texts.push(cust.customerName);
-      if (cust?.address) texts.push(cust.address);
-      if (cust?.itemsNote) texts.push(cust.itemsNote);
+      if (cust?.customerName) personTexts.push(cust.customerName);
+      if (cust?.address) personTexts.push(cust.address);
+      if (cust?.itemsNote) personTexts.push(cust.itemsNote);
     });
     (state?.transactions || []).slice(0, 60).forEach((tx) => {
-      if (tx?.itemName) texts.push(tx.itemName);
-      if (tx?.description) texts.push(tx.description);
-      if (tx?.customer) texts.push(tx.customer);
+      if (tx?.itemName) productTexts.push(tx.itemName);
+      if (tx?.description) personTexts.push(tx.description);
+      if (tx?.customer) personTexts.push(tx.customer);
       if (Array.isArray(tx?.items)) {
         tx.items.forEach((it) => {
-          if (it?.item_name) texts.push(it.item_name);
+          if (it?.item_name) productTexts.push(it.item_name);
         });
       }
     });
-    if (texts.length > 0) {
-      registerTexts(texts);
+    if (productTexts.length > 0) {
+      registerProducts(productTexts);
     }
-  }, [state, lang, registerTexts]);
+    if (personTexts.length > 0) {
+      registerTexts(personTexts);
+    }
+  }, [state, lang, registerTexts, registerProducts]);
 
   const showToast = (message, type = 'success', extra = {}) => {
     setToast({ message, type, ...extra });

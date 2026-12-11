@@ -49,7 +49,7 @@ export default function SellProduct({
   onNotify,
 }) {
   const { t, lang } = useLanguage();
-  const { td, fc, fq, fp, fn, fnum, lu, lc, lpm } = useLocalize();
+  const { td, tp, fc, fq, fp, fn, fnum, lu, lc, lpm } = useLocalize();
   const { profile } = useShopProfile();
 
   const inventory = useMemo(
@@ -114,17 +114,21 @@ export default function SellProduct({
       }
       if (!q) return true;
       const rawName = String(item.name || '').toLowerCase();
-      const localizedName = String(td(item.name) || '').toLowerCase();
+      const nameEn = String(item.nameEn || item.name_en || '').toLowerCase();
+      const nameBn = String(item.nameBn || item.name_bn || '').toLowerCase();
+      const localizedName = String(tp(item) || '').toLowerCase();
       const rawCat = String(item.category || '').toLowerCase();
       const localizedCat = String(lc(item.category) || '').toLowerCase();
       return (
         rawName.includes(q) ||
+        nameEn.includes(q) ||
+        nameBn.includes(q) ||
         localizedName.includes(q) ||
         rawCat.includes(q) ||
         localizedCat.includes(q)
       );
     });
-  }, [inventory, search, selectedCategory, td, lc]);
+  }, [inventory, search, selectedCategory, tp, lc]);
 
   // Compute subtotal, discount, grandTotal, and profit via centralized calculations.js
   const billSummary = useMemo(() => {
@@ -136,6 +140,8 @@ export default function SellProduct({
       matchedItemId: c.id,
       product_id: c.id,
       item_name: c.name,
+      name_en: c.name_en || '',
+      name_bn: c.name_bn || '',
       quantity: Math.max(0, Number(c.qty) || 0),
       unit: c.unit,
       unit_price: round2(c.unitPrice),
@@ -216,6 +222,8 @@ export default function SellProduct({
         {
           id: item.id,
           name: item.name || 'Item',
+          name_en: item.nameEn || item.name_en || '',
+          name_bn: item.nameBn || item.name_bn || '',
           baseUnit: item.unit || 'pcs',
           unit: item.unit || 'pcs',
           qty: 1,
@@ -387,7 +395,7 @@ export default function SellProduct({
     const itemLines = (saleReceipt.items || [])
       .map(
         (it, idx) =>
-          `${fn(idx + 1)}. ${td(it.item_name)} (${fq(it.quantity, it.unit)}) — ${fc(it.line_total)}`
+          `${fn(idx + 1)}. ${tp(it)} (${fq(it.quantity, it.unit)}) — ${fc(it.line_total)}`
       )
       .join('\n');
 
@@ -579,7 +587,7 @@ export default function SellProduct({
                       <ProductBadgeIcon name={item.name} category={item.category} size="lg" />
                       <div className="min-w-0 flex-1">
                         <h3 className="text-sm font-bold text-slate-800 truncate">
-                          {td(item.name)}
+                          {tp(item)}
                         </h3>
                         <p className="text-xs font-semibold text-[#054437] mt-0.5">
                           {fc(itemSellPrice)} / {lu(itemUnit)}
@@ -700,7 +708,7 @@ export default function SellProduct({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-bold text-slate-800 truncate">
-                          {td(c.name)}
+                          {tp(c)}
                         </span>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-sm font-bold text-[#054437]">

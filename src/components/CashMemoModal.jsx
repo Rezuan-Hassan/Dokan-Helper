@@ -18,7 +18,7 @@ export default function CashMemoModal({
   onCopied,
 }) {
   const { t, lang } = useLanguage();
-  const { td, fc, fq, fp, fn, fd, lpm } = useLocalize();
+  const { td, tp, fc, fq, fp, fn, fd, lpm } = useLocalize();
   const { profile } = useShopProfile();
   const [isDownloading, setIsDownloading] = useState(false);
   if (!isOpen || !transaction) return null;
@@ -52,7 +52,7 @@ export default function CashMemoModal({
           const totalNum = Number(it.line_total ?? 0) || 0;
           const rateNum = Number(it.unit_price ?? it.unit_sell_price ?? (qtyNum > 0 ? round2(totalNum / qtyNum) : 0)) || 0;
           return {
-            name: td(it.item_name || it.name || (lang === 'bn' ? 'পণ্য' : 'Item')),
+            name: tp(it) || (lang === 'bn' ? 'পণ্য' : 'Item'),
             qty: fq(qtyNum, it.unit || 'pcs'),
             rate: fc(rateNum),
             total: totalNum,

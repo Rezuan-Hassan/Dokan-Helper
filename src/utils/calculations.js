@@ -177,6 +177,8 @@ export function calculateSaleLineItem(rawItem = {}, inventory = [], actionType =
     product_id: inv?.id || rawItem.matchedItemId || rawItem.product_id || null,
     item_name: inv?.name || itemName || 'Item',
     name: inv?.name || itemName || 'Item',
+    name_en: rawItem.name_en || inv?.name_en || inv?.nameEn || '',
+    name_bn: rawItem.name_bn || inv?.name_bn || inv?.nameBn || '',
     quantity: qty,
     qty,
     unit,

@@ -315,26 +315,39 @@ export function localizeStatus(status = '', lang = 'en') {
 
 const PHRASE_EN_TO_BN = {
   // Rice & Grains
+  'wheat': 'গম',
   'miniket rice': 'মিনিকেট চাল',
   'najirshail rice': 'নাজিরশাইল চাল',
+  'nazirshail rice': 'নাজিরশাইল চাল',
   'chinigura rice': 'চিনিগুঁড়া চাল',
   'basmati rice': 'বাসমতী চাল',
   'atarop rice': 'আতপ চাল',
   'atop rice': 'আতপ চাল',
   'rice': 'চাল',
   'atta': 'আটা',
-  'wheat flour': 'গমের আটা',
-  'flour': 'আটা',
+  'wheat flour': 'আটা',
+  'flour': 'ময়দা',
   'moida': 'ময়দা',
   'maida': 'ময়দা',
   'suji': 'সুজি',
   'semolina': 'সুজি',
-  // Lentils
+  'puffed rice': 'মুড়ি',
+  'flattened rice': 'চিড়া',
+  'chira': 'চিড়া',
+  'vermicelli': 'সেমাই',
+  'shemai': 'সেমাই',
+  'pasta': 'পাস্তা',
+  // Lentils & Pulses
   'red lentils': 'মসুর ডাল',
   'mosur dal': 'মসুর ডাল',
   'masoor dal': 'মসুর ডাল',
   'mug dal': 'মুগ ডাল',
+  'mung dal': 'মুগ ডাল',
   'moong dal': 'মুগ ডাল',
+  'boot dal': 'ছোলা',
+  'chickpeas': 'ছোলা',
+  'khesari dal': 'খেসারি ডাল',
+  'anchor dal': 'অ্যাংকর ডাল',
   'chola dal': 'ছোলার ডাল',
   'lentils': 'ডাল',
   'dal': 'ডাল',
@@ -344,6 +357,7 @@ const PHRASE_EN_TO_BN = {
   'fresh soybean oil': 'ফ্রেশ সয়াবিন তেল',
   'soybean oil': 'সয়াবিন তেল',
   'mustard oil': 'সরিষার তেল',
+  'pran mustard oil': 'প্রাণ সরিষার তেল',
   'radhuni mustard oil': 'রাঁধুনি সরিষার তেল',
   'palm oil': 'পাম তেল',
   'cooking oil': 'রান্নার তেল',
@@ -352,15 +366,19 @@ const PHRASE_EN_TO_BN = {
   // Essentials & Spices
   'sugar': 'চিনি',
   'brown sugar': 'লাল চিনি',
+  'jaggery': 'গুড়',
+  'gur': 'গুড়',
   'salt': 'লবণ',
   'aci pure salt': 'এসিআই পিওর লবণ',
   'mollah salt': 'মোল্লা লবণ',
-  'turmeric powder': 'হলুদের গুঁড়া',
+  'turmeric powder': 'হলুদ গুঁড়া',
   'turmeric': 'হলুদ',
-  'chili powder': 'মরিচের গুঁড়া',
+  'chili powder': 'মরিচ গুঁড়া',
+  'green chili': 'কাঁচা মরিচ',
   'chili': 'মরিচ',
   'cumin': 'জিরা',
   'coriander': 'ধনিয়া',
+  'garam masala': 'গরম মসলা',
   'onion': 'পেঁয়াজ',
   'garlic': 'রসুন',
   'ginger': 'আদা',
@@ -368,13 +386,14 @@ const PHRASE_EN_TO_BN = {
   'tomato': 'টমেটো',
   // Dairy & Eggs
   'farm eggs': 'ফার্মের ডিম',
-  'deshi eggs': 'দেশি ডিম',
+  'duck eggs': 'হাঁসের ডিম',
   'eggs': 'ডিম',
   'egg': 'ডিম',
   'pran liquid milk': 'প্রাণ তরল দুধ',
   'aarong milk': 'আড়ং দুধ',
   'milk vita': 'মিল্ক ভিটা',
   'powder milk': 'গুঁড়া দুধ',
+  'condensed milk': 'কনডেন্সড মিল্ক',
   'dano milk': 'ডানো দুধ',
   'marks milk': 'মার্কস দুধ',
   'liquid milk': 'তরল দুধ',
@@ -420,6 +439,7 @@ const PHRASE_EN_TO_BN = {
   'wheel detergent': 'হুইল ডিটারজেন্ট',
   'surf excel': 'সার্ফ এক্সেল',
   'rin': 'রিন',
+  'washing powder': 'ওয়াশিং পাউডার',
   'detergent': 'ডিটারজেন্ট',
   'sunsilk shampoo': 'সানসিল্ক শ্যাম্পু',
   'shampoo': 'শ্যাম্পু',
@@ -428,6 +448,7 @@ const PHRASE_EN_TO_BN = {
   'toothpaste': 'টুথপেস্ট',
   'tissue': 'টিস্যু',
   'mosquito coil': 'মশার কয়েল',
+  'matchbox': 'দিয়াশলাই',
   // Expenses
   'electricity bill': 'বিদ্যুৎ বিল',
   'electric bill': 'বিদ্যুৎ বিল',
@@ -745,9 +766,11 @@ export function resolveWithDictionary(text, lang = 'en') {
 
 /**
  * 3-Layer Zero-Leak Dynamic Text Localizer:
- * Layer 1: Built-in dictionary -> Layer 2: AI cache -> Layer 3: Phonetic fallback
+ * Layer 1: Built-in dictionary -> Layer 2: AI cache -> Layer 3: Phonetic fallback (ONLY for person_or_shop)
+ * For mode === 'product', phonetic transliteration is STRICTLY disabled so English grocery nouns
+ * are never corrupted into phonetic Bangla (e.g., never "Wheat" -> "হুইট").
  */
-export function localizeDynamicText(text, lang = 'en', cacheMap = {}) {
+export function localizeDynamicText(text, lang = 'en', cacheMap = {}, mode = 'person_or_shop') {
   const raw = String(text || '').trim();
   if (!raw) return '';
 
@@ -758,12 +781,18 @@ export function localizeDynamicText(text, lang = 'en', cacheMap = {}) {
   }
 
   // Layer 2: Cached AI translation
-  const cacheKey = `${lang}:${raw}`;
-  if (cacheMap && cacheMap[cacheKey]) {
-    return toLocalizedDigits(cacheMap[cacheKey], lang);
+  const modeKey = `${mode}:${lang}:${raw}`;
+  const legacyKey = `${lang}:${raw}`;
+  if (cacheMap && (cacheMap[modeKey] || cacheMap[legacyKey])) {
+    return toLocalizedDigits(cacheMap[modeKey] || cacheMap[legacyKey], lang);
   }
 
-  // Layer 3: Partial dictionary + phonetic transliteration fallback in bn mode
+  // Layer 3: For products, NEVER apply phonetic fallback — return clean original until semantic AI resolves
+  if (mode === 'product') {
+    return raw;
+  }
+
+  // For person/shop names in bn mode: partial dictionary + phonetic transliteration fallback
   if (lang === 'bn') {
     const tokens = raw.split(/(\s+|[()\-/,&]+)/);
     const out = tokens.map((tok) => {
@@ -779,4 +808,31 @@ export function localizeDynamicText(text, lang = 'en', cacheMap = {}) {
   }
 
   return toLocalizedDigits(raw, 'en');
+}
+
+/**
+ * Unified Product Display Name Helper:
+ * Prefers stored dual-language fields (name_bn / name_en) first, then semantic dictionary / AI cache.
+ */
+export function getProductDisplayName(itemOrName, lang = 'en', cacheMap = {}) {
+  if (!itemOrName) return '';
+  if (typeof itemOrName === 'string') {
+    return localizeDynamicText(itemOrName, lang, cacheMap, 'product');
+  }
+
+  const nameEn = String(itemOrName.name_en || itemOrName.nameEn || '').trim();
+  const nameBn = String(itemOrName.name_bn || itemOrName.nameBn || '').trim();
+  const fallbackName = String(itemOrName.name || itemOrName.item_name || '').trim();
+
+  if (lang === 'bn') {
+    if (nameBn && hasBengaliLetters(nameBn)) return nameBn;
+    const source = nameEn || fallbackName;
+    if (!source) return '';
+    return localizeDynamicText(source, 'bn', cacheMap, 'product');
+  }
+
+  if (nameEn && hasLatinLetters(nameEn)) return nameEn;
+  const source = nameBn || fallbackName;
+  if (!source) return '';
+  return localizeDynamicText(source, 'en', cacheMap, 'product');
 }

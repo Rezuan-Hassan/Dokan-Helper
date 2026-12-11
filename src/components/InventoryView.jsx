@@ -21,8 +21,8 @@ export default function InventoryView({
   onAddItem,
   onOpenBulkImporter,
 }) {
-  const { t } = useLanguage();
-  const { td, fc, fq, fnum, fn, lu, lc } = useLocalize();
+  const { t, lang } = useLanguage();
+  const { td, tp, fc, fq, fnum, fn, lu, lc } = useLocalize();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'in_stock' | 'low_stock' | 'out_of_stock'
   const [adjustModalItem, setAdjustModalItem] = useState(null);
@@ -52,8 +52,9 @@ export default function InventoryView({
   const filteredItems = inventory.filter((item) => {
     const matchesSearch =
       item.name.toLowerCase().includes(search.toLowerCase()) ||
-      String(td(item.name) || '').toLowerCase().includes(search.toLowerCase()) ||
-      item.nameBn?.toLowerCase().includes(search.toLowerCase()) ||
+      String(item.nameEn || '').toLowerCase().includes(search.toLowerCase()) ||
+      String(item.nameBn || '').toLowerCase().includes(search.toLowerCase()) ||
+      String(tp(item) || '').toLowerCase().includes(search.toLowerCase()) ||
       item.category?.toLowerCase().includes(search.toLowerCase()) ||
       String(lc(item.category) || '').toLowerCase().includes(search.toLowerCase()) ||
       item.sku.toLowerCase().includes(search.toLowerCase());
@@ -253,7 +254,7 @@ export default function InventoryView({
                         <div className="flex items-center gap-2.5">
                           <ProductBadgeIcon name={item.name} category={item.category} size="md" />
                           <div>
-                            <div className="font-bold text-slate-800">{td(item.name)}</div>
+                            <div className="font-bold text-slate-800">{tp(item)}</div>
                             <div className="text-[11px] text-slate-400">{fn(item.sku)}</div>
                           </div>
                         </div>
@@ -341,7 +342,7 @@ export default function InventoryView({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
           <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#E8EFEC] space-y-4">
             <h4 className="font-bold text-slate-900 text-sm">
-              {t('inventory.adjustTitle')}: {td(adjustModalItem.name)}
+              {t('inventory.adjustTitle')}: {tp(adjustModalItem)}
             </h4>
 
             <form onSubmit={handleStockSave} className="space-y-4">
@@ -438,6 +439,18 @@ export default function InventoryView({
                     placeholder="Miniket Rice"
                     value={newItemForm.name}
                     onChange={(e) => setNewItemForm({ ...newItemForm, name: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:border-[#10B981] focus:outline-none"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="font-bold text-slate-600 block mb-1">
+                    {lang === 'bn' ? 'ইংরেজি বা বিকল্প নাম (ঐচ্ছিক)' : 'Bangla Name / বাংলা নাম (Optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={lang === 'bn' ? 'যেমন: Miniket Rice' : 'যেমন: মিনিকেট চাল'}
+                    value={newItemForm.nameBn}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, nameBn: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:border-[#10B981] focus:outline-none"
                   />
                 </div>
