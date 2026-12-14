@@ -70,6 +70,33 @@ export function compressSquareLogo(file, maxSize = 256, quality = 0.85) {
   });
 }
 
+function getPersonalWaStorageKey(userId) {
+  return `dokan_personal_whatsapp_${userId}`;
+}
+
+export function getSavedPersonalWhatsApp(userId) {
+  if (!userId) return '';
+  try {
+    return localStorage.getItem(getPersonalWaStorageKey(userId)) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function savePersonalWhatsAppLocal(userId, phone) {
+  if (!userId) return;
+  try {
+    const clean = String(phone || '').trim();
+    if (clean) {
+      localStorage.setItem(getPersonalWaStorageKey(userId), clean);
+    } else {
+      localStorage.removeItem(getPersonalWaStorageKey(userId));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function getShopProfile(userId) {
   if (!userId || !isSupabaseConfigured || !supabase) return null;
 
@@ -83,13 +110,23 @@ export async function getShopProfile(userId) {
     console.warn('getShopProfile warning:', error.message);
     return null;
   }
-  return data || null;
+  const personal_whatsapp = getSavedPersonalWhatsApp(userId);
+  return data ? { ...data, personal_whatsapp } : null;
 }
 
 export async function upsertShopProfile(userId, profileData = {}) {
   if (!userId || !isSupabaseConfigured || !supabase) {
     throw new Error('Authentication required to save shop profile.');
   }
+
+  // Persist optional personal WhatsApp in user-scoped localStorage without touching shop_profiles schema
+  if (profileData.personal_whatsapp !== undefined) {
+    savePersonalWhatsAppLocal(userId, profileData.personal_whatsapp);
+  }
+  const personal_whatsapp =
+    profileData.personal_whatsapp !== undefined
+      ? String(profileData.personal_whatsapp || '').trim()
+      : getSavedPersonalWhatsApp(userId);
 
   const nowIso = new Date().toISOString();
   const payload = sanitizeProfilePayload({
@@ -118,7 +155,7 @@ export async function upsertShopProfile(userId, profileData = {}) {
     // non-fatal
   }
 
-  return data;
+  return { ...data, personal_whatsapp };
 }
 
 export async function uploadShopLogo(userId, file) {

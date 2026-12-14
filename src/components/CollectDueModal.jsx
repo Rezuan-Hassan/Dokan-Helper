@@ -14,7 +14,8 @@ import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { normalizeBengaliNumerals } from '../services/dokanApi';
 import { round2 } from '../utils/calculations';
-import { formatBdPhoneForWhatsApp, isValidBdPhone } from '../utils/bakiRisk';
+import { isValidBdPhone } from '../utils/bakiRisk';
+import { buildWhatsAppUrl, normalizeBDPhone } from '../utils/whatsapp';
 
 export default function CollectDueModal({
   customer,
@@ -36,6 +37,7 @@ export default function CollectDueModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [receipt, setReceipt] = useState(null);
+  const [waPhoneInput, setWaPhoneInput] = useState('');
 
   useEffect(() => {
     if (customer) {
@@ -91,7 +93,7 @@ export default function CollectDueModal({
     }
   };
 
-  const handleSendWhatsAppReceipt = () => {
+  const handleSendWhatsAppReceipt = (overridePhone = null) => {
     if (!receipt) return;
     const shopName = td(profile?.shop_name || shopInfo?.name || t('appName'));
     const custName = td(receipt.customerName || '');
@@ -125,11 +127,9 @@ export default function CollectDueModal({
             `Thank you!`,
           ].join('\n');
 
-    const waPhone = formatBdPhoneForWhatsApp(receipt.customerPhone || '');
-    const encoded = encodeURIComponent(message);
-    const url = waPhone
-      ? `https://wa.me/${waPhone}?text=${encoded}`
-      : `https://wa.me/?text=${encoded}`;
+    const targetPhone =
+      overridePhone !== null ? overridePhone : receipt.customerPhone || customer.phone || '';
+    const url = buildWhatsAppUrl(targetPhone, message);
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -193,11 +193,47 @@ export default function CollectDueModal({
               </div>
             </div>
 
+            {!hasValidPhone && (
+              <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-200 space-y-2 text-left">
+                <label className="block text-[11px] font-bold text-[#054437]">
+                  {lang === 'bn'
+                    ? 'রসিদ পাঠাতে কাস্টমারের WhatsApp নাম্বার দিন'
+                    : 'Enter Customer WhatsApp Number for Receipt'}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="tel"
+                    value={waPhoneInput}
+                    onChange={(e) => setWaPhoneInput(e.target.value)}
+                    placeholder="01XXXXXXXXX"
+                    className="flex-1 px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl focus:outline-none focus:border-[#10B981]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!normalizeBDPhone(waPhoneInput)}
+                    onClick={() => handleSendWhatsAppReceipt(waPhoneInput)}
+                    className="px-3 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] disabled:opacity-40 text-white text-xs font-bold transition shrink-0"
+                  >
+                    {lang === 'bn' ? 'পাঠান' : 'Send'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSendWhatsAppReceipt('')}
+                  className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                >
+                  {lang === 'bn'
+                    ? 'নাম্বার ছাড়াই WhatsApp-এ কন্টাক্ট বাছুন →'
+                    : 'Skip & Pick contact in WhatsApp →'}
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row gap-2">
               {hasValidPhone && (
                 <button
                   type="button"
-                  onClick={handleSendWhatsAppReceipt}
+                  onClick={() => handleSendWhatsAppReceipt()}
                   className="flex-1 py-2.5 px-4 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs min-h-[42px]"
                 >
                   <MessageCircle className="w-4 h-4" />

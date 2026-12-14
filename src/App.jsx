@@ -560,6 +560,7 @@ export default function App() {
                 <DashboardView
                   state={state}
                   onNavigateTab={handleTabChange}
+                  onNotify={showToast}
                   onQuickCheckout={(checkoutData) => {
                     setParsedHitlData(checkoutData);
                     setIsHitlModalOpen(true);
@@ -663,6 +664,7 @@ export default function App() {
         inventory={state.inventory}
         onClose={() => setCashMemoTx(null)}
         onCopied={(msg) => showToast(msg, 'success')}
+        onSaveCustomerPhone={handleUpdateCustomerPhone}
       />
 
       {/* Bulk Photo Importer Modal */}

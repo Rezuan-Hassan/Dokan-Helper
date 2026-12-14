@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Printer, MessageCircle, Copy, Download, Loader2 } from 'lucide-react';
-import { formatBdPhoneForWhatsApp } from '../utils/bakiRisk';
+import { buildWhatsAppUrl, normalizeBDPhone } from '../utils/whatsapp';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 import { downloadMemoAsPng } from '../utils/memoExport';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -16,11 +16,15 @@ export default function CashMemoModal({
   inventory = [],
   onClose,
   onCopied,
+  onSaveCustomerPhone,
 }) {
   const { t, lang } = useLanguage();
   const { td, tp, fc, fq, fp, fn, fd, lpm } = useLocalize();
   const { profile } = useShopProfile();
   const [isDownloading, setIsDownloading] = useState(false);
+  const [showPhonePrompt, setShowPhonePrompt] = useState(false);
+  const [phoneDraft, setPhoneDraft] = useState('');
+  const [savePhoneChecked, setSavePhoneChecked] = useState(true);
   if (!isOpen || !transaction) return null;
 
   const shopName = td(profile?.shop_name || shopInfo?.name || t('appName'));
@@ -39,6 +43,9 @@ export default function CashMemoModal({
   const matchedCustomer = customers.find(
     (c) =>
       (transaction.customerId && c.id === transaction.customerId) ||
+      (transaction.customer &&
+        c.customerName &&
+        c.customerName.trim().toLowerCase() === String(transaction.customer).trim().toLowerCase()) ||
       (customerName &&
         c.customerName &&
         c.customerName.toLowerCase() === customerName.toLowerCase())
@@ -122,14 +129,20 @@ export default function CashMemoModal({
     window.print();
   };
 
-  const handleShareWhatsApp = () => {
+  const openWhatsAppWithPhone = (rawPhone) => {
     const text = buildPlainTextMemo();
-    const encoded = encodeURIComponent(text);
-    const phone = formatBdPhoneForWhatsApp(matchedCustomer?.phone || '');
-    const url = phone
-      ? `https://wa.me/${phone}?text=${encoded}`
-      : `https://wa.me/?text=${encoded}`;
+    const url = buildWhatsAppUrl(rawPhone, text);
     window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareWhatsApp = () => {
+    const knownPhone = transaction.customerPhone || matchedCustomer?.phone || '';
+    if (normalizeBDPhone(knownPhone)) {
+      openWhatsAppWithPhone(knownPhone);
+    } else {
+      setPhoneDraft('');
+      setShowPhonePrompt(true);
+    }
   };
 
   const handleCopyText = async () => {
@@ -338,6 +351,74 @@ export default function CashMemoModal({
             </p>
           </div>
         </div>
+
+        {/* Missing Customer Phone Inline Prompt */}
+        {showPhonePrompt && (
+          <div className="print:hidden mx-4 mb-2 p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#054437]">
+                {lang === 'bn'
+                  ? 'কাস্টমারের WhatsApp নাম্বার দিন'
+                  : 'Enter Customer WhatsApp Number'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPhonePrompt(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <input
+              type="tel"
+              value={phoneDraft}
+              onChange={(e) => setPhoneDraft(e.target.value)}
+              placeholder="01XXXXXXXXX"
+              className="w-full px-3 py-2 text-xs bg-white border border-emerald-200 rounded-xl focus:outline-none focus:border-[#10B981]"
+            />
+            {matchedCustomer?.id && onSaveCustomerPhone && (
+              <label className="flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={savePhoneChecked}
+                  onChange={(e) => setSavePhoneChecked(e.target.checked)}
+                  className="rounded border-emerald-300 text-[#10B981]"
+                />
+                <span>
+                  {lang === 'bn'
+                    ? 'ভবিষ্যতের জন্য কাস্টমারের প্রোফাইলে সেভ করুন'
+                    : 'Save to customer record for next time'}
+                </span>
+              </label>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!normalizeBDPhone(phoneDraft)}
+                onClick={async () => {
+                  if (matchedCustomer?.id && savePhoneChecked && onSaveCustomerPhone) {
+                    await onSaveCustomerPhone(matchedCustomer.id, phoneDraft);
+                  }
+                  setShowPhonePrompt(false);
+                  openWhatsAppWithPhone(phoneDraft);
+                }}
+                className="flex-1 py-2 px-3 rounded-xl bg-[#10B981] hover:bg-[#059669] disabled:opacity-40 text-white text-xs font-bold transition"
+              >
+                {lang === 'bn' ? 'WhatsApp-এ পাঠান' : 'Send on WhatsApp'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPhonePrompt(false);
+                  openWhatsAppWithPhone('');
+                }}
+                className="py-2 px-3 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+              >
+                {lang === 'bn' ? 'এড়িয়ে যান ও WhatsApp-এ বাছুন' : 'Skip & Pick in WhatsApp'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Action Buttons (hidden on print) */}
         <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-2 print:hidden">

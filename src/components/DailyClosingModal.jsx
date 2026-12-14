@@ -16,6 +16,12 @@ import {
 import { useLanguage } from '../i18n/LanguageContext';
 import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
+import {
+  buildWhatsAppUrl,
+  normalizeBDPhone,
+  resolveShopWhatsApp,
+  resolvePersonalWhatsApp,
+} from '../utils/whatsapp';
 import { normalizeBengaliNumerals } from '../services/dokanApi';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 
@@ -65,6 +71,7 @@ export default function DailyClosingModal({
   isOpen,
   onClose,
   state,
+  onNotify,
 }) {
   const { t, lang } = useLanguage();
   const { td, fc, fn, fd } = useLocalize();
@@ -236,8 +243,22 @@ export default function DailyClosingModal({
     }
   };
 
-  const handleShareWhatsApp = () => {
-    const url = `https://wa.me/?text=${encodeURIComponent(buildReportText())}`;
+  const handleShareWhatsApp = (targetType = 'shop') => {
+    const rawTarget =
+      targetType === 'personal'
+        ? resolvePersonalWhatsApp(profile, state?.shopInfo)
+        : resolveShopWhatsApp(profile, state?.shopInfo);
+
+    if (!normalizeBDPhone(rawTarget)) {
+      onNotify?.(
+        lang === 'bn'
+          ? 'প্রোফাইলে দোকানের WhatsApp নাম্বার সেট করলে সরাসরি সেখানেই রিপোর্ট যাবে'
+          : 'Set your Shop WhatsApp number in Profile to send reports directly.',
+        'info'
+      );
+    }
+
+    const url = buildWhatsAppUrl(rawTarget, buildReportText());
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -425,31 +446,45 @@ export default function DailyClosingModal({
         </div>
 
         {/* 1-Click Share & Copy */}
-        <div className="grid grid-cols-2 gap-2.5 pt-1">
+        <div className="space-y-2 pt-1">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleShareWhatsApp('shop')}
+              className="py-2.5 px-3 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs min-h-[42px]"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span className="truncate">{t('closing.sendWaReportBtn')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="py-2.5 px-3 rounded-xl bg-[#054437] hover:bg-[#065747] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[42px]"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-4 h-4 shrink-0 text-emerald-300" />
+                  <span>{t('closing.copiedBtn')}</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t('closing.copyReportBtn')}</span>
+                </>
+              )}
+            </button>
+          </div>
           <button
             type="button"
-            onClick={handleShareWhatsApp}
-            className="py-2.5 px-3 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition shadow-xs min-h-[42px]"
+            onClick={() => handleShareWhatsApp('personal')}
+            className="w-full py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#054437] border border-emerald-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
           >
-            <MessageCircle className="w-4 h-4 shrink-0" />
-            <span className="truncate">{t('closing.sendWaReportBtn')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="py-2.5 px-3 rounded-xl bg-[#054437] hover:bg-[#065747] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[42px]"
-          >
-            {copied ? (
-              <>
-                <Check className="w-4 h-4 shrink-0 text-emerald-300" />
-                <span>{t('closing.copiedBtn')}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-4 h-4 shrink-0" />
-                <span className="truncate">{t('closing.copyReportBtn')}</span>
-              </>
-            )}
+            <MessageCircle className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
+            <span>
+              {lang === 'bn'
+                ? 'মালিকের পার্সোনাল হোয়াটসঅ্যাপে পাঠান'
+                : 'Send to Personal WhatsApp'}
+            </span>
           </button>
         </div>
       </div>

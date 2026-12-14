@@ -17,6 +17,7 @@ import {
   Store,
   X,
   ClipboardCheck,
+  MessageCircle,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -32,6 +33,11 @@ import {
 import { useLanguage } from '../i18n/LanguageContext';
 import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
+import {
+  buildWhatsAppUrl,
+  normalizeBDPhone,
+  resolveShopWhatsApp,
+} from '../utils/whatsapp';
 import { ProductBadgeIcon, getTransactionIconMeta } from '../utils/productIconMapper';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 import DailyClosingModal from './DailyClosingModal';
@@ -61,6 +67,7 @@ export default function DashboardView({
   state,
   onNavigateTab,
   onQuickCheckout,
+  onNotify,
 }) {
   const { t, lang } = useLanguage();
   const { td, tp, fc, fn, fnum, fd, lu, lc } = useLocalize();
@@ -347,14 +354,64 @@ export default function DashboardView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsClosingOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#054437] hover:bg-[#065747] text-white text-xs font-bold shadow-xs transition min-h-[40px]"
-        >
-          <ClipboardCheck className="w-4 h-4 text-[#10B981]" />
-          <span>{t('closing.btnLabel')}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const shopName = td(profile?.shop_name || state?.shopInfo?.name || t('appName'));
+              const lowList = inventoryAlerts
+                .slice(0, 5)
+                .map((it) => `• ${tp(it)} (${fq(it.stock, it.unit)})`)
+                .join('\n');
+              const msg =
+                lang === 'bn'
+                  ? [
+                      `📊 *${shopName}* — আজকের সারসংক্ষেপ`,
+                      `• মোট বিক্রি: ${fc(todaySales)}`,
+                      `• মোট খরচ: ${fc(todayExpenses)}`,
+                      `• নিট লাভ: ${fc(netProfit)}`,
+                      `• মোট বাকি: ${fc(totalBaki)}`,
+                      lowList ? `\n⚠️ কম স্টক:\n${lowList}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n')
+                  : [
+                      `📊 *${shopName}* — Shop Summary`,
+                      `• Today's Sales: ${fc(todaySales)}`,
+                      `• Today's Expenses: ${fc(todayExpenses)}`,
+                      `• Net Profit: ${fc(netProfit)}`,
+                      `• Total Dues: ${fc(totalBaki)}`,
+                      lowList ? `\n⚠️ Low Stock:\n${lowList}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n');
+
+              const target = resolveShopWhatsApp(profile, state?.shopInfo);
+              if (!normalizeBDPhone(target)) {
+                onNotify?.(
+                  lang === 'bn'
+                    ? 'প্রোফাইলে দোকানের WhatsApp নাম্বার সেট করলে সরাসরি সেখানেই রিপোর্ট যাবে'
+                    : 'Set your Shop WhatsApp number in Profile to send reports directly.',
+                  'info'
+                );
+              }
+              window.open(buildWhatsAppUrl(target, msg), '_blank', 'noopener,noreferrer');
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#054437] border border-emerald-200 text-xs font-bold transition min-h-[40px]"
+          >
+            <MessageCircle className="w-4 h-4 text-[#10B981]" />
+            <span>{lang === 'bn' ? 'হোয়াটসঅ্যাপ সারসংক্ষেপ' : 'WhatsApp Summary'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsClosingOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#054437] hover:bg-[#065747] text-white text-xs font-bold shadow-xs transition min-h-[40px]"
+          >
+            <ClipboardCheck className="w-4 h-4 text-[#10B981]" />
+            <span>{t('closing.btnLabel')}</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Workspace + Right Quick Sale Panel */}
@@ -880,6 +937,7 @@ export default function DashboardView({
         isOpen={isClosingOpen}
         onClose={() => setIsClosingOpen(false)}
         state={state}
+        onNotify={onNotify}
       />
     </div>
   );

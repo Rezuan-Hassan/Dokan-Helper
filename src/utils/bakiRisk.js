@@ -3,6 +3,8 @@
  * Uses live Supabase customers & transactions data only.
  */
 
+import { normalizeBDPhone, buildWhatsAppUrl } from './whatsapp';
+
 const DAY_MS = 1000 * 60 * 60 * 24;
 
 function parseDateMs(val) {
@@ -198,12 +200,7 @@ export function isValidBdPhone(phone) {
  * - Converts leading '01...' to '8801...'
  */
 export function formatBdPhoneForWhatsApp(phone) {
-  const normalized = normalizeBdPhone(phone);
-  if (!normalized) return '';
-  if (/^01\d{9}$/.test(normalized)) {
-    return `88${normalized}`;
-  }
-  return normalized;
+  return normalizeBDPhone(phone) || '';
 }
 
 export function buildBakiWhatsAppUrl(
@@ -243,9 +240,5 @@ export function buildBakiWhatsAppUrl(
     message = `আসসালামু আলাইকুম ${name} ভাই, ${shopName} থেকে বলছি। আপনার মোট বাকি ৳${toBnDigits(totalDue.toLocaleString('en-IN'))} টাকা। সুবিধামতো পরিশোধ করে দিলে উপকৃত হবো।${paymentLine}${contactLine} ধন্যবাদ!`;
   }
 
-  const formattedPhone = formatBdPhoneForWhatsApp(overridePhone || customer?.phone || '');
-  const encoded = encodeURIComponent(message);
-  return formattedPhone
-    ? `https://wa.me/${formattedPhone}?text=${encoded}`
-    : `https://wa.me/?text=${encoded}`;
+  return buildWhatsAppUrl(overridePhone || customer?.phone || '', message);
 }

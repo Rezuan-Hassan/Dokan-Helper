@@ -34,7 +34,7 @@ const SHOP_CATEGORIES = [
 
 export default function ShopProfile({ user, onNotify }) {
   const { profile, loadingProfile, saveProfile, uploadLogo } = useShopProfile();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const fileInputRef = useRef(null);
 
   const [form, setForm] = useState({
@@ -42,6 +42,7 @@ export default function ShopProfile({ user, onNotify }) {
     owner_name: '',
     shop_type: 'Grocery',
     phone: '',
+    personal_whatsapp: '',
     address: '',
     bkash_number: '',
     nagad_number: '',
@@ -68,6 +69,7 @@ export default function ShopProfile({ user, onNotify }) {
         owner_name: profile.owner_name || '',
         shop_type: profile.shop_type || 'Grocery',
         phone: profile.phone || '',
+        personal_whatsapp: profile.personal_whatsapp || '',
         address: profile.address || '',
         bkash_number: profile.bkash_number || '',
         nagad_number: profile.nagad_number || '',
@@ -106,6 +108,11 @@ export default function ShopProfile({ user, onNotify }) {
       return;
     }
 
+    if (form.personal_whatsapp.trim() && !isValidBdPhone(form.personal_whatsapp)) {
+      setFormError(t('profile.invalidPhone'));
+      return;
+    }
+
     setIsSaving(true);
     try {
       await saveProfile({
@@ -113,6 +120,7 @@ export default function ShopProfile({ user, onNotify }) {
         owner_name: form.owner_name.trim(),
         shop_type: form.shop_type || 'Grocery',
         phone: form.phone.trim() ? normalizeBdPhone(form.phone) : '',
+        personal_whatsapp: form.personal_whatsapp.trim() ? normalizeBdPhone(form.personal_whatsapp) : '',
         address: form.address.trim(),
         bkash_number: form.bkash_number.trim() ? normalizeBdPhone(form.bkash_number) : '',
         nagad_number: form.nagad_number.trim() ? normalizeBdPhone(form.nagad_number) : '',
@@ -155,6 +163,9 @@ export default function ShopProfile({ user, onNotify }) {
   };
 
   const phoneInvalid = Boolean(form.phone.trim() && !isValidBdPhone(form.phone));
+  const personalWaInvalid = Boolean(
+    form.personal_whatsapp.trim() && !isValidBdPhone(form.personal_whatsapp)
+  );
 
   return (
     <div className="space-y-5">
@@ -461,7 +472,7 @@ export default function ShopProfile({ user, onNotify }) {
 
                 <div>
                   <label className="block font-bold text-slate-600 mb-1">
-                    {t('profile.phoneLabel')}
+                    {lang === 'bn' ? 'দোকানের হোয়াটসঅ্যাপ নাম্বার' : 'Shop WhatsApp Number'}
                   </label>
                   <div className="relative">
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -480,6 +491,41 @@ export default function ShopProfile({ user, onNotify }) {
                   {phoneInvalid && (
                     <p className="text-[11px] text-rose-600 mt-1">
                       {t('profile.invalidPhone')}
+                    </p>
+                  )}
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-600 mb-1">
+                    {lang === 'bn'
+                      ? 'মালিকের পার্সোনাল হোয়াটসঅ্যাপ নাম্বার (ঐচ্ছিক)'
+                      : 'Owner Personal WhatsApp Number (Optional)'}
+                  </label>
+                  <div className="relative">
+                    <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="tel"
+                      placeholder={t('profile.phonePh')}
+                      value={form.personal_whatsapp}
+                      onChange={(e) =>
+                        setForm({ ...form, personal_whatsapp: e.target.value })
+                      }
+                      className={`w-full pl-9 pr-3.5 py-2.5 rounded-xl border bg-[#F8FAF9] focus:bg-white focus:outline-none ${
+                        personalWaInvalid
+                          ? 'border-rose-400 focus:border-rose-500'
+                          : 'border-[#E2EBE7] focus:border-[#10B981]'
+                      }`}
+                    />
+                  </div>
+                  {personalWaInvalid ? (
+                    <p className="text-[11px] text-rose-600 mt-1">
+                      {t('profile.invalidPhone')}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      {lang === 'bn'
+                        ? 'ব্যক্তিগত নোট বা ব্যাকআপের জন্য; ফাঁকা রাখলে দোকানের নাম্বারই ব্যবহৃত হবে'
+                        : 'For personal notes or backups; uses Shop WhatsApp if left blank'}
                     </p>
                   )}
                 </div>

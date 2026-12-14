@@ -27,8 +27,8 @@ import { getUnitFamily, convertToBaseUnit } from '../utils/unitConverter';
 import {
   isValidBdPhone,
   normalizeBdPhone,
-  formatBdPhoneForWhatsApp,
 } from '../utils/bakiRisk';
+import { buildWhatsAppUrl } from '../utils/whatsapp';
 import { confirmTransaction, normalizeBengaliNumerals } from '../services/dokanApi';
 import CustomerSuggestDropdown from './CustomerSuggestDropdown';
 import { buildCustomerDirectory, findMatchingCustomers } from '../utils/customerMatch';
@@ -381,10 +381,7 @@ export default function SellProduct({
   };
 
   const handleSendWhatsAppReceipt = () => {
-    if (!saleReceipt?.customerPhone) return;
-    const waPhone = formatBdPhoneForWhatsApp(saleReceipt.customerPhone);
-    if (!waPhone) return;
-
+    if (!saleReceipt) return;
     const shopName = td(profile?.shop_name || state?.shopInfo?.name || t('appName'));
     const bkash = fp(profile?.bkash_number || '');
     const nagad = fp(profile?.nagad_number || '');
@@ -418,7 +415,7 @@ export default function SellProduct({
       .filter((l) => l !== null)
       .join('\n');
 
-    const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(lines)}`;
+    const url = buildWhatsAppUrl(saleReceipt.customerPhone, lines);
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 

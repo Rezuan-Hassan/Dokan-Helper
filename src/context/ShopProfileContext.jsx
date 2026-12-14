@@ -1,5 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { getShopProfile, upsertShopProfile, uploadShopLogo } from '../services/profileApi';
+import {
+  getShopProfile,
+  upsertShopProfile,
+  uploadShopLogo,
+  getSavedPersonalWhatsApp,
+} from '../services/profileApi';
 
 const ShopProfileContext = createContext({
   profile: null,
@@ -33,6 +38,7 @@ export function ShopProfileProvider({ user, children }) {
         owner_name: meta.owner_name || '',
         shop_type: 'Grocery',
         phone: meta.phone || '',
+        personal_whatsapp: getSavedPersonalWhatsApp(user.id),
         address: '',
         bkash_number: '',
         nagad_number: '',
