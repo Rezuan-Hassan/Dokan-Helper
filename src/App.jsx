@@ -12,6 +12,7 @@ import TransactionsView from './components/TransactionsView';
 import RevenueView from './components/RevenueView';
 import SmartAssistantChat from './components/SmartAssistantChat';
 import LandingPage from './components/LandingPage';
+import DocsView from './components/DocsView';
 import AuthView from './components/AuthView';
 import Toast from './components/Toast';
 import FloatingAiHelper from './components/FloatingAiHelper';
@@ -56,7 +57,12 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState('synced');
 
   const [state, setState] = useState(() => createEmptyDokanState());
-  const [currentTab, setCurrentTab] = useState('dashboard');
+  const [currentTab, setCurrentTab] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.pathname === '/docs') {
+      return 'docs';
+    }
+    return 'dashboard';
+  });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [guestView, setGuestView] = useState('landing'); // 'landing' | 'login' | 'signup'
@@ -89,8 +95,26 @@ export default function App() {
   const [cashMemoTx, setCashMemoTx] = useState(null);
 
   const handleTabChange = (tabId) => {
-    setCurrentTab(tabId === 'docs' || tabId === 'documentation' ? 'dashboard' : tabId);
+    setCurrentTab(tabId);
+    if (typeof window !== 'undefined') {
+      const targetPath = tabId === 'docs' ? '/docs' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(null, '', targetPath);
+      }
+    }
   };
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (window.location.pathname === '/docs') {
+        setCurrentTab('docs');
+      } else {
+        setCurrentTab('dashboard');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const activeUserIdRef = useRef(null);
   const loadedForUserIdRef = useRef(null);
@@ -365,6 +389,20 @@ export default function App() {
     showToast(`📱 SMS reminder queued for ${customer.customerName} (${formatTaka(customer.totalDue)})`, 'info');
   };
 
+  // PUBLIC & AUTHENTICATED ROUTE: /docs is always accessible
+  if (currentTab === 'docs') {
+    return (
+      <div className="min-h-screen bg-[#F4F7F6] text-slate-800 font-sans p-4 sm:p-6 lg:p-8">
+        <DocsView
+          state={user ? state : null}
+          user={user}
+          onNavigateTab={(tab) => handleTabChange(tab)}
+        />
+        <Toast toast={toast} onClose={() => setToast(null)} />
+      </div>
+    );
+  }
+
   // Loading session check
   if (authLoading) {
     return (
@@ -381,6 +419,7 @@ export default function App() {
       return (
         <LandingPage
           onOpenAuth={(mode) => setGuestView(mode === 'signup' ? 'signup' : 'login')}
+          onOpenDocs={() => handleTabChange('docs')}
           canInstallApp={canShowInstall}
           onInstallApp={async () => {
             const outcome = await promptInstall();

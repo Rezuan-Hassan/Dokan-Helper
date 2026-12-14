@@ -20,6 +20,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 
 export default function LandingPage({
   onOpenAuth,
+  onOpenDocs,
   canInstallApp = false,
   onInstallApp,
 }) {
@@ -730,6 +731,15 @@ export default function LandingPage({
 
           <div className="flex flex-wrap items-center justify-center gap-4">
             <span>{t('landing.copyright')}</span>
+            {onOpenDocs && (
+              <button
+                type="button"
+                onClick={onOpenDocs}
+                className="hover:text-[#054437] font-semibold transition"
+              >
+                {lang === 'bn' ? 'আর্কিটেকচার / ডকস' : 'Architecture / Docs'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setInfoModal('privacy')}

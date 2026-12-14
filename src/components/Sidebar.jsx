@@ -10,6 +10,7 @@ import {
   LogOut,
   Settings,
   Download,
+  FileText,
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useLocalize } from '../context/DynamicTranslationContext';
@@ -26,7 +27,7 @@ export default function Sidebar({
   canInstallApp = false,
   onInstallApp,
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { td, fc, fn } = useLocalize();
   const { profile } = useShopProfile();
 
@@ -178,6 +179,18 @@ export default function Sidebar({
               <span>{t('pwa.installApp')}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setCurrentTab('docs');
+              setIsMobileOpen(false);
+            }}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-emerald-200/75 hover:text-white hover:bg-white/5 rounded-xl transition"
+          >
+            <FileText className="w-3 h-3" />
+            <span>{lang === 'bn' ? 'সিস্টেম ডকস' : 'System Docs'}</span>
+          </button>
 
           {onSignOut && (
             <button
