@@ -14,9 +14,10 @@ import {
   CheckCheck,
   AlertTriangle
 } from 'lucide-react';
-import { formatTaka } from '../services/dokanApi';
+import { formatTaka, normalizeCustomerName } from '../services/dokanApi';
 import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
-import { calculateTransactionTotals } from '../utils/calculations';
+import { calculateTransactionTotals, findInventoryMatch } from '../utils/calculations';
+import { convertToBaseUnit } from '../utils/unitConverter';
 import { useLanguage } from '../i18n/LanguageContext';
 import CartItemsEditor from './CartItemsEditor';
 
@@ -29,7 +30,7 @@ export default function HitlConfirmationModal({
   bakiList = [],
   transactions = []
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   if (!isOpen || !parsedResult) return null;
 
   const [formData, setFormData] = useState({
@@ -86,11 +87,13 @@ export default function HitlConfirmationModal({
       const paidAmt = calculated.paid_amount;
       const dueAmt = calculated.due_amount;
 
-      const custNameVal = p.customerName || (initialType === 'expense' ? 'Operating Expense' : 'Walk-in Customer');
+      const custNameVal = normalizeCustomerName(
+        p.customerName || (initialType === 'expense' ? 'Operating Expense' : 'Walk-in Customer')
+      );
       const matchedCust = bakiList.find(
         (c) =>
           (p.matchedCustomerId && c.id === p.matchedCustomerId) ||
-          (custNameVal && c.customerName && c.customerName.toLowerCase() === custNameVal.trim().toLowerCase())
+          (custNameVal && c.customerName && normalizeCustomerName(c.customerName).toLowerCase() === custNameVal.toLowerCase())
       );
 
       setFormData({
@@ -181,6 +184,16 @@ export default function HitlConfirmationModal({
       formData.customerName.trim().toLowerCase() === 'walk-in customer' ||
       !isValidBdPhone(formData.customerPhone));
 
+  const overStockItems =
+    formData.type === 'sale' || formData.type === 'baki_add'
+      ? (Array.isArray(formData.items) ? formData.items : []).filter((line) => {
+          const inv = findInventoryMatch(line?.item_name || '', line?.matchedItemId || null, inventoryList);
+          if (!inv) return false;
+          const reqBase = convertToBaseUnit(Number(line.quantity) || 0, line.unit || inv.unit, inv.unit);
+          return reqBase > Math.max(0, Number(inv.stock) || 0) + 0.0001;
+        })
+      : [];
+
   const typeConfig = [
     { id: 'sale', label: t('hitl.typeSale'), icon: TrendingUp, color: 'brand' },
     { id: 'expense', label: t('hitl.typeExpense'), icon: TrendingDown, color: 'coral' },
@@ -258,6 +271,18 @@ export default function HitlConfirmationModal({
               })}
             </div>
           </div>
+
+          {/* Over-stock warning */}
+          {overStockItems.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-800">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                {lang === 'bn'
+                  ? `সতর্কতা: "${overStockItems.map((i) => i.item_name).join(', ')}" বর্তমান স্টকের চেয়ে বেশি পরিমাণে বিক্রি হচ্ছে (স্টক ০-তে সীমাবদ্ধ থাকবে)।`
+                  : `Warning: "${overStockItems.map((i) => i.item_name).join(', ')}" exceeds current stock (stock will clamp at 0).`}
+              </span>
+            </div>
+          )}
 
           {/* Description / Memo */}
           <div>

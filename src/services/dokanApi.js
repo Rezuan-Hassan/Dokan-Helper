@@ -106,6 +106,14 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
 }
 
 /**
+ * Normalizes customer names by collapsing extra whitespace and trimming,
+ * preventing duplicate customer due records from trailing spaces or casing.
+ */
+export function normalizeCustomerName(name = '') {
+  return String(name || '').replace(/\s+/g, ' ').trim();
+}
+
+/**
  * Normalizes text and converts Bengali numerals (০-৯) to standard English numbers (0-9)
  */
 export function normalizeBengaliNumerals(str = '') {
@@ -793,20 +801,21 @@ export async function confirmTransaction(txData, currentState, userId) {
 
   let message = '';
 
-  // Case-insensitive customer resolver (memory + DB ilike check to avoid duplicates)
+  // Case-insensitive & whitespace-normalized customer resolver (memory + DB check to avoid duplicates)
   const resolveCustomer = async () => {
     if (txData.matchedCustomerId) {
       const byId = (currentState.customersBaki || []).find(c => c.id === txData.matchedCustomerId);
       if (byId) return byId;
     }
-    const cleanName = (txData.customerName || txData.customer_name || '').trim();
+    const cleanName = normalizeCustomerName(txData.customerName || txData.customer_name || '');
     if (!cleanName || ['walk-in customer', 'operating expense', 'wholesale supplier'].includes(cleanName.toLowerCase())) {
       return null;
     }
     const targetLower = cleanName.toLowerCase();
     const localMatch = (currentState.customersBaki || []).find(
+      c => normalizeCustomerName(c.customerName).toLowerCase() === targetLower
+    ) || (currentState.customersBaki || []).find(
       c =>
-        c.customerName.trim().toLowerCase() === targetLower ||
         c.customerName.toLowerCase().includes(targetLower) ||
         targetLower.includes(c.customerName.toLowerCase().split(' ')[0])
     );
@@ -818,7 +827,16 @@ export async function confirmTransaction(txData, currentState, userId) {
       .eq('user_id', userId)
       .ilike('name', cleanName)
       .maybeSingle();
-    return dbMatch ? mapCustomerRow(dbMatch) : null;
+    if (dbMatch) return mapCustomerRow(dbMatch);
+
+    const { data: allCustRows } = await supabase
+      .from('customers')
+      .select('*')
+      .eq('user_id', userId);
+    const normalizedDbMatch = (allCustRows || []).find(
+      (r) => normalizeCustomerName(r.name).toLowerCase() === targetLower
+    );
+    return normalizedDbMatch ? mapCustomerRow(normalizedDbMatch) : null;
   };
 
   // Case-insensitive & synonym-aware inventory resolver for a specific line item
@@ -1001,7 +1019,7 @@ export async function confirmTransaction(txData, currentState, userId) {
 
     // Handle customer credit when dueAmount > 0
     let customerId = null;
-    const rawCustName = (txData.customerName || txData.customer_name || '').trim();
+    const rawCustName = normalizeCustomerName(txData.customerName || txData.customer_name || '');
     const isNamedCustomer = rawCustName && rawCustName.toLowerCase() !== 'walk-in customer';
     const normalizedPhone = normalizeBdPhone(txData.customerPhone || txData.customer_phone || txData.phone || '');
 
@@ -1237,6 +1255,286 @@ export async function updateInventoryStock(itemId, newStockCount, userId) {
   return freshState;
 }
 
+/**
+ * Smart Inventory Stock Adjustment with Financial Ledger Synchronization:
+ * - Increase (+delta): optionally records an Inventory Restock expense in transactions.
+ * - Decrease (-delta): supports 'cash_sale' (records Cash Sale + profit), 'damage', or 'correction'.
+ */
+export async function adjustInventoryStock(item, newStockCount, options = {}, userId) {
+  if (!userId || !supabase) throw new Error('Authentication required.');
+  if (!item?.id) throw new Error('Inventory item is required.');
+
+  const nowIso = new Date().toISOString();
+  const prevStock = Math.max(0, Number(item.stock ?? item.quantity) || 0);
+  const safeNewStock = Math.max(0, Math.round((Number(newStockCount) + Number.EPSILON) * 1000) / 1000);
+  const delta = Math.round((safeNewStock - prevStock + Number.EPSILON) * 1000) / 1000;
+
+  const { error: invErr } = await supabase
+    .from('inventory')
+    .update(
+      sanitizePayload('inventory', {
+        quantity: safeNewStock,
+        updated_at: nowIso,
+      })
+    )
+    .eq('id', item.id)
+    .eq('user_id', userId);
+  if (invErr) throw invErr;
+
+  const itemUnit = item.unit || 'pcs';
+  const displayNameBn = item.nameBn || item.name_bn || item.name || 'Product';
+
+  if (delta > 0 && options.recordExpense) {
+    const purchaseCost = Math.max(0, Math.round((Number(options.purchaseCost) + Number.EPSILON) * 100) / 100);
+    if (purchaseCost > 0) {
+      const unitBuy = Math.round((purchaseCost / delta) * 100) / 100;
+      const { error: expErr } = await supabase.from('transactions').insert(
+        sanitizePayload('transactions', {
+          user_id: userId,
+          type: 'expense',
+          item_name: item.name,
+          quantity: delta,
+          unit: itemUnit,
+          unit_price: unitBuy,
+          amount: purchaseCost,
+          paid_amount: purchaseCost,
+          due_amount: 0,
+          items: [
+            {
+              matchedItemId: item.id,
+              item_name: item.name,
+              name_en: item.nameEn || item.name_en || item.name,
+              name_bn: item.nameBn || item.name_bn || '',
+              quantity: delta,
+              unit: itemUnit,
+              unit_price: unitBuy,
+              line_total: purchaseCost,
+            },
+          ],
+          profit: 0,
+          payment_method: 'Cash',
+          category: 'Inventory Restock',
+          status: 'completed',
+          customer_id: null,
+          customer_name: item.supplier || 'Wholesale Supplier',
+          note: `স্টক ক্রয়: ${displayNameBn} (+${delta} ${itemUnit})`,
+        })
+      );
+      if (expErr) throw expErr;
+    }
+  } else if (delta < 0 && options.decreaseMode === 'cash_sale') {
+    const removedQty = Math.abs(delta);
+    const unitSell = Math.max(0, Number(options.unitPrice ?? item.sellingPrice ?? item.sell_price) || 0);
+    const saleAmount = Math.max(0, Math.round((removedQty * unitSell + Number.EPSILON) * 100) / 100);
+    const unitCost = Math.max(0, Number(item.costPrice ?? item.buy_price) || 0);
+    const profit = unitCost > 0
+      ? Math.round(((unitSell - unitCost) * removedQty + Number.EPSILON) * 100) / 100
+      : 0;
+
+    const { error: saleErr } = await supabase.from('transactions').insert(
+      sanitizePayload('transactions', {
+        user_id: userId,
+        type: 'sale',
+        item_name: `${item.name} (${removedQty} ${itemUnit})`,
+        quantity: removedQty,
+        unit: itemUnit,
+        unit_price: unitSell,
+        amount: saleAmount,
+        paid_amount: saleAmount,
+        due_amount: 0,
+        items: [
+          {
+            matchedItemId: item.id,
+            item_name: item.name,
+            name_en: item.nameEn || item.name_en || item.name,
+            name_bn: item.nameBn || item.name_bn || '',
+            quantity: removedQty,
+            unit: itemUnit,
+            unit_price: unitSell,
+            buy_price: unitCost,
+            line_total: saleAmount,
+          },
+        ],
+        profit,
+        payment_method: 'Cash',
+        category: 'Retail Sale',
+        status: 'completed',
+        customer_id: null,
+        customer_name: 'Walk-in Customer',
+        note: `Sale: ${item.name} (${removedQty} ${itemUnit})`,
+      })
+    );
+    if (saleErr) throw saleErr;
+  }
+
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
+  return freshState;
+}
+
+/**
+ * Deletes a transaction and automatically rolls back affected inventory stock & customer dues.
+ * - Sale / Baki: restores sold item quantities to inventory (+qty) and subtracts unpaid due from customer (clamped >= 0).
+ * - Due Collection (Baki Payment / Settlement): restores collected amount back to customer's due balance.
+ */
+export async function deleteTransactionWithRollback(txId, currentState, userId) {
+  if (!userId || !supabase) throw new Error('Authentication required.');
+  if (!txId) throw new Error('Transaction ID is required.');
+
+  let tx = (currentState?.transactions || []).find((t) => t.id === txId);
+  if (!tx) {
+    const { data: row, error: fetchErr } = await supabase
+      .from('transactions')
+      .select('*')
+      .eq('id', txId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (fetchErr) throw fetchErr;
+    if (!row) throw new Error('Transaction not found.');
+    tx = mapTransactionRow(row);
+  }
+
+  const nowIso = new Date().toISOString();
+  const isSettlement =
+    tx.type === 'baki_payment' ||
+    tx.category === 'Baki Settlement' ||
+    String(tx.itemName || '').toLowerCase() === 'baki payment' ||
+    String(tx.itemName || '').toLowerCase() === 'baki settlement' ||
+    String(tx.note || '').startsWith('Baki Payment:') ||
+    String(tx.note || '').startsWith('Baki Cleared:');
+
+  const findCustomerForTx = async () => {
+    const custId = tx.customerId || tx.customer_id;
+    const localList = currentState?.customersBaki || [];
+    if (custId) {
+      const byId = localList.find((c) => c.id === custId);
+      if (byId) return byId;
+      const { data: dbById } = await supabase
+        .from('customers')
+        .select('*')
+        .eq('id', custId)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (dbById) return mapCustomerRow(dbById);
+    }
+
+    const cleanName = normalizeCustomerName(tx.customer || tx.customer_name || '');
+    const lower = cleanName.toLowerCase();
+    if (!cleanName || ['walk-in customer', 'operating expense', 'wholesale supplier'].includes(lower)) {
+      return null;
+    }
+
+    const byName = localList.find(
+      (c) => normalizeCustomerName(c.customerName).toLowerCase() === lower
+    );
+    if (byName) return byName;
+
+    const { data: allCust } = await supabase
+      .from('customers')
+      .select('*')
+      .eq('user_id', userId);
+    const dbMatch = (allCust || []).find(
+      (c) => normalizeCustomerName(c.name).toLowerCase() === lower
+    );
+    return dbMatch ? mapCustomerRow(dbMatch) : null;
+  };
+
+  if (isSettlement) {
+    const collectedAmt = Math.max(0, Number(tx.paidAmount ?? tx.amount) || 0);
+    if (collectedAmt > 0) {
+      const cust = await findCustomerForTx();
+      if (cust) {
+        const nextDue = Math.max(
+          0,
+          Math.round((Number(cust.totalDue || 0) + collectedAmt + Number.EPSILON) * 100) / 100
+        );
+        const { error: custErr } = await supabase
+          .from('customers')
+          .update(sanitizePayload('customers', { total_due: nextDue, updated_at: nowIso }))
+          .eq('id', cust.id)
+          .eq('user_id', userId);
+        if (custErr) throw custErr;
+      }
+    }
+  } else if (tx.type === 'sale' || tx.type === 'baki') {
+    // 1. Restore sold item quantities back to inventory (+qty)
+    const lineItems =
+      Array.isArray(tx.items) && tx.items.length > 0
+        ? tx.items
+        : tx.itemName && Number(tx.quantity) > 0
+        ? [{ item_name: tx.itemName, quantity: tx.quantity, unit: tx.unit }]
+        : [];
+
+    for (const line of lineItems) {
+      const qty = Math.max(0, Number(line?.quantity) || 0);
+      if (qty <= 0) continue;
+
+      let invObj = findInventoryMatch(
+        line.item_name || '',
+        line.matchedItemId || null,
+        currentState?.inventory || []
+      );
+      if (!invObj && line.item_name) {
+        const { data: dbInv } = await supabase
+          .from('inventory')
+          .select('*')
+          .eq('user_id', userId)
+          .ilike('name', String(line.item_name).trim())
+          .maybeSingle();
+        if (dbInv) invObj = mapInventoryRow(dbInv);
+      }
+
+      if (invObj) {
+        const baseQty = convertToBaseUnit(qty, line.unit || invObj.unit, invObj.unit);
+        const currentStock = Math.max(0, Number(invObj.stock) || 0);
+        const nextStock = Math.max(
+          0,
+          Math.round((currentStock + baseQty + Number.EPSILON) * 10000) / 10000
+        );
+        const { error: invErr } = await supabase
+          .from('inventory')
+          .update(sanitizePayload('inventory', { quantity: nextStock, updated_at: nowIso }))
+          .eq('id', invObj.id)
+          .eq('user_id', userId);
+        if (invErr) throw invErr;
+      }
+    }
+
+    // 2. Roll back unpaid due from customer's balance (clamped >= 0)
+    const unpaidDue =
+      tx.dueAmount !== null && tx.dueAmount !== undefined
+        ? Math.max(0, Number(tx.dueAmount) || 0)
+        : tx.type === 'baki'
+        ? Math.max(0, Number(tx.amount) || 0)
+        : 0;
+
+    if (unpaidDue > 0) {
+      const cust = await findCustomerForTx();
+      if (cust) {
+        const nextDue = Math.max(
+          0,
+          Math.round((Number(cust.totalDue || 0) - unpaidDue + Number.EPSILON) * 100) / 100
+        );
+        const { error: custErr } = await supabase
+          .from('customers')
+          .update(sanitizePayload('customers', { total_due: nextDue, updated_at: nowIso }))
+          .eq('id', cust.id)
+          .eq('user_id', userId);
+        if (custErr) throw custErr;
+      }
+    }
+  }
+
+  const { error: delErr } = await supabase
+    .from('transactions')
+    .delete()
+    .eq('id', txId)
+    .eq('user_id', userId);
+  if (delErr) throw delErr;
+
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
+  return { success: true, state: freshState, deletedTx: tx };
+}
+
 export async function updateCustomerPhone(customerId, phone, userId) {
   if (!userId || !supabase) throw new Error('Authentication required.');
   if (!customerId) throw new Error('Customer ID is required.');
@@ -1334,6 +1632,46 @@ export async function addInventoryItem(itemData, userId) {
       const { error: retryErr } = await supabase.from('inventory').insert(insertBody);
       if (retryErr) throw retryErr;
     }
+  }
+
+  const initialExpenseAmt = Math.max(
+    0,
+    Math.round((Number(itemData.initialExpenseAmount) + Number.EPSILON) * 100) / 100
+  );
+  if (itemData.recordInitialExpense && initialExpenseAmt > 0 && addedQty > 0) {
+    const unitBuy = Math.round((initialExpenseAmt / addedQty) * 100) / 100;
+    const { error: expErr } = await supabase.from('transactions').insert(
+      sanitizePayload('transactions', {
+        user_id: userId,
+        type: 'expense',
+        item_name: nameEn || cleanName,
+        quantity: addedQty,
+        unit: itemData.unit || 'pcs',
+        unit_price: unitBuy,
+        amount: initialExpenseAmt,
+        paid_amount: initialExpenseAmt,
+        due_amount: 0,
+        items: [
+          {
+            item_name: nameEn || cleanName,
+            name_en: nameEn || cleanName,
+            name_bn: nameBn || '',
+            quantity: addedQty,
+            unit: itemData.unit || 'pcs',
+            unit_price: unitBuy,
+            line_total: initialExpenseAmt,
+          },
+        ],
+        profit: 0,
+        payment_method: 'Cash',
+        category: 'Inventory Restock',
+        status: 'completed',
+        customer_id: null,
+        customer_name: itemData.supplier || 'Wholesale Supplier',
+        note: `স্টক ক্রয়: ${nameBn || nameEn || cleanName} (+${addedQty} ${itemData.unit || 'pcs'})`,
+      })
+    );
+    if (expErr) throw expErr;
   }
 
   const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
@@ -1802,26 +2140,30 @@ export async function importBulkRows({ mode, rows = [], logRestockExpense = true
   let importedCount = 0;
 
   if (mode === 'baki_khata') {
+    const { data: existingCustRows } = await supabase
+      .from('customers')
+      .select('id, name, phone, notes, total_due')
+      .eq('user_id', userId);
+    const custPool = Array.isArray(existingCustRows) ? existingCustRows : [];
+
     for (const row of rows) {
-      const custName = String(row.customer_name || '').trim();
+      const custName = normalizeCustomerName(row.customer_name || '');
       const dueAmount = Number(row.due_amount) || 0;
       if (!custName || dueAmount <= 0) continue;
 
-      const phone = String(row.phone || '').trim();
+      const phone = normalizeBdPhone(String(row.phone || '').trim());
       const note = String(row.note || '').trim();
+      const targetLower = custName.toLowerCase();
 
-      const { data: existingList } = await supabase
-        .from('customers')
-        .select('id, name, phone, notes, total_due')
-        .eq('user_id', userId)
-        .ilike('name', custName)
-        .limit(1);
+      const existing = custPool.find(
+        (c) => normalizeCustomerName(c.name).toLowerCase() === targetLower
+      );
 
       let customerId = null;
-      if (existingList && existingList.length > 0) {
-        const existing = existingList[0];
+      if (existing) {
         customerId = existing.id;
-        const nextDue = Math.round((Number(existing.total_due || 0) + dueAmount) * 100) / 100;
+        const nextDue = Math.max(0, Math.round((Number(existing.total_due || 0) + dueAmount) * 100) / 100);
+        existing.total_due = nextDue;
         const updatePayload = sanitizePayload('customers', {
           total_due: nextDue,
           phone: existing.phone || phone || null,
@@ -1842,9 +2184,10 @@ export async function importBulkRows({ mode, rows = [], logRestockExpense = true
         const { data: inserted } = await supabase
           .from('customers')
           .insert(insertPayload)
-          .select('id')
+          .select('id, name, phone, notes, total_due')
           .single();
         customerId = inserted?.id || null;
+        if (inserted) custPool.push(inserted);
       }
 
       const txPayload = sanitizePayload('transactions', {
@@ -1940,6 +2283,12 @@ export async function importBulkRows({ mode, rows = [], logRestockExpense = true
       importedCount += 1;
     }
   } else if (mode === 'sales_sheet') {
+    const { data: existingCustRows } = await supabase
+      .from('customers')
+      .select('id, name, total_due')
+      .eq('user_id', userId);
+    const custPool = Array.isArray(existingCustRows) ? existingCustRows : [];
+
     for (const row of rows) {
       const itemName = String(row.item_name || '').trim();
       if (!itemName) continue;
@@ -1952,7 +2301,7 @@ export async function importBulkRows({ mode, rows = [], logRestockExpense = true
       const amount = Number(row.amount) || 0;
       const unitPrice = qty > 0 && amount > 0 ? Math.round((amount / qty) * 100) / 100 : 0;
       const isBaki = String(row.paid_status || '').toLowerCase() === 'baki';
-      const custName = String(row.customer_name || '').trim();
+      const custName = normalizeCustomerName(row.customer_name || '');
 
       let profit = 0;
       const { data: existingInv } = await supabase
@@ -1977,16 +2326,15 @@ export async function importBulkRows({ mode, rows = [], logRestockExpense = true
 
       let customerId = null;
       if (isBaki && custName && amount > 0) {
-        const { data: existingCust } = await supabase
-          .from('customers')
-          .select('id, total_due')
-          .eq('user_id', userId)
-          .ilike('name', custName)
-          .limit(1);
+        const targetLower = custName.toLowerCase();
+        const existingCust = custPool.find(
+          (c) => normalizeCustomerName(c.name).toLowerCase() === targetLower
+        );
 
-        if (existingCust && existingCust.length > 0) {
-          customerId = existingCust[0].id;
-          const nextDue = Math.round((Number(existingCust[0].total_due || 0) + amount) * 100) / 100;
+        if (existingCust) {
+          customerId = existingCust.id;
+          const nextDue = Math.max(0, Math.round((Number(existingCust.total_due || 0) + amount) * 100) / 100);
+          existingCust.total_due = nextDue;
           await supabase
             .from('customers')
             .update(sanitizePayload('customers', { total_due: nextDue, updated_at: nowIso }))
@@ -2002,9 +2350,10 @@ export async function importBulkRows({ mode, rows = [], logRestockExpense = true
               created_at: nowIso,
               updated_at: nowIso,
             }))
-            .select('id')
+            .select('id, name, total_due')
             .single();
           customerId = insertedCust?.id || null;
+          if (insertedCust) custPool.push(insertedCust);
         }
       }
 

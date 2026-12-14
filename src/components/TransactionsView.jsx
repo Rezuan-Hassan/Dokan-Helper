@@ -7,19 +7,22 @@ import {
   TrendingUp,
   TrendingDown,
   Receipt,
+  Trash2,
 } from 'lucide-react';
 import { exportTransactionsCsv } from '../services/dokanApi';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useLocalize } from '../context/DynamicTranslationContext';
 import { getTransactionIconMeta, CustomerAvatar } from '../utils/productIconMapper';
 
-export default function TransactionsView({ state, onViewCashMemo }) {
+export default function TransactionsView({ state, onViewCashMemo, onDeleteTransaction }) {
   const { t, lang } = useLanguage();
   const { td, fc, fn, fd, lpm } = useLocalize();
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
+  const [confirmDeleteTx, setConfirmDeleteTx] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const transactions = state.transactions || [];
 
@@ -281,21 +284,33 @@ export default function TransactionsView({ state, onViewCashMemo }) {
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right">
-                      {(tx.type === 'sale' ||
-                        tx.type === 'baki' ||
-                        tx.type === 'baki_payment') &&
-                      onViewCashMemo ? (
-                        <button
-                          type="button"
-                          onClick={() => onViewCashMemo(tx)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold transition"
-                        >
-                          <FileText className="w-3 h-3" />
-                          <span>{t('transactions.memoBtn')}</span>
-                        </button>
-                      ) : (
-                        <span className="text-slate-300 text-[11px]">—</span>
-                      )}
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {(tx.type === 'sale' ||
+                          tx.type === 'baki' ||
+                          tx.type === 'baki_payment') &&
+                        onViewCashMemo ? (
+                          <button
+                            type="button"
+                            onClick={() => onViewCashMemo(tx)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold transition"
+                          >
+                            <FileText className="w-3 h-3" />
+                            <span>{t('transactions.memoBtn')}</span>
+                          </button>
+                        ) : (
+                          <span className="text-slate-300 text-[11px]">—</span>
+                        )}
+                        {onDeleteTransaction && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteTx(tx)}
+                            title={lang === 'bn' ? 'লেনদেন মুছুন' : 'Delete transaction'}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                   );
@@ -305,6 +320,77 @@ export default function TransactionsView({ state, onViewCashMemo }) {
           </table>
         </div>
       </div>
+
+      {/* Delete Confirmation Modal with Rollback Info */}
+      {confirmDeleteTx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#E8EFEC] space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-bold text-slate-900 text-sm">
+                  {lang === 'bn' ? 'লেনদেন মুছে ফেলবেন?' : 'Delete Transaction?'}
+                </h4>
+                <p className="text-xs text-slate-500 mt-1">
+                  {td(confirmDeleteTx.itemName || confirmDeleteTx.description)} ·{' '}
+                  <span className="font-bold text-slate-700">{fc(confirmDeleteTx.amount)}</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+              {confirmDeleteTx.type === 'expense'
+                ? lang === 'bn'
+                  ? 'এই খরচের হিসাব মুছে যাবে এবং আজকের খরচ ও ক্যাশ-বক্স আপডেট হবে।'
+                  : 'This expense entry will be removed and Today’s Expenses & Cash Box will update.'
+                : confirmDeleteTx.type === 'baki_payment' ||
+                  confirmDeleteTx.category === 'Baki Settlement'
+                ? lang === 'bn'
+                  ? 'এই বাকি আদায় মুছলে গ্রাহকের বকেয়া হিসাবে টাকাটি পুনরায় যোগ হয়ে যাবে।'
+                  : 'Deleting this due collection will restore the collected amount back to the customer’s due balance.'
+                : lang === 'bn'
+                ? 'এই বিক্রয় মুছলে বিক্রিত পণ্যের স্টক পুনরায় ইনভেন্টরিতে যোগ হবে এবং কোনো বাকি থাকলে তা গ্রাহকের বকেয়া থেকে বাদ যাবে।'
+                : 'Deleting this sale will restore sold quantities back to inventory and subtract any unpaid due from the customer’s balance.'}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setConfirmDeleteTx(null)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800"
+              >
+                {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={async () => {
+                  if (!onDeleteTransaction || isDeleting) return;
+                  setIsDeleting(true);
+                  try {
+                    await onDeleteTransaction(confirmDeleteTx.id);
+                    setConfirmDeleteTx(null);
+                  } finally {
+                    setIsDeleting(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition"
+              >
+                {isDeleting
+                  ? lang === 'bn'
+                    ? 'মুছে ফেলা হচ্ছে...'
+                    : 'Deleting...'
+                  : lang === 'bn'
+                  ? 'মুছে ফেলুন'
+                  : 'Delete & Sync'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

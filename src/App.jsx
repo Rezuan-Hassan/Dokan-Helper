@@ -38,6 +38,8 @@ import {
   collectDuePayment,
   updateCustomerPhone,
   updateInventoryStock,
+  adjustInventoryStock,
+  deleteTransactionWithRollback,
   addInventoryItem,
   formatTaka
 } from './services/dokanApi';
@@ -349,15 +351,60 @@ export default function App() {
     }
   };
 
-  const handleUpdateStock = async (itemId, newStockCount) => {
+  const handleUpdateStock = async (itemOrId, newStockCount, options = null) => {
     try {
-      const freshState = await updateInventoryStock(itemId, newStockCount, user?.id);
+      const freshState =
+        options && typeof itemOrId === 'object' && itemOrId?.id
+          ? await adjustInventoryStock(itemOrId, newStockCount, options, user?.id)
+          : await updateInventoryStock(
+              typeof itemOrId === 'object' ? itemOrId?.id : itemOrId,
+              newStockCount,
+              user?.id
+            );
       setState({ ...freshState });
       setSyncStatus('synced');
-      showToast(t('toast.stockUpdated'));
+      if (options?.delta > 0 && options?.recordExpense && Number(options?.purchaseCost) > 0) {
+        showToast(
+          lang === 'bn'
+            ? 'স্টক ও ক্রয় খরচ উভয়ই আপডেট হয়েছে'
+            : 'Stock updated and purchase expense recorded',
+          'success'
+        );
+      } else if (options?.delta < 0 && options?.decreaseMode === 'cash_sale') {
+        showToast(
+          lang === 'bn'
+            ? 'স্টক কমেছে ও ক্যাশ বিক্রি যুক্ত হয়েছে'
+            : 'Stock reduced and cash sale recorded',
+          'success'
+        );
+      } else {
+        showToast(t('toast.stockUpdated'));
+      }
     } catch (err) {
       console.error(err);
       showToast('Failed to update stock', 'error');
+    }
+  };
+
+  const handleDeleteTransaction = async (txId) => {
+    try {
+      const res = await deleteTransactionWithRollback(txId, state, user?.id);
+      if (res?.state) {
+        setState({ ...res.state });
+      }
+      setSyncStatus('synced');
+      showToast(
+        lang === 'bn'
+          ? 'লেনদেন মুছে ফেলা হয়েছে ও হিসাব সমন্বয় হয়েছে'
+          : 'Transaction deleted and ledger synchronized',
+        'success'
+      );
+    } catch (err) {
+      console.error(err);
+      showToast(
+        lang === 'bn' ? 'লেনদেন মুছতে সমস্যা হয়েছে' : 'Failed to delete transaction',
+        'error'
+      );
     }
   };
 
@@ -575,6 +622,7 @@ export default function App() {
                 <TransactionsView
                   state={state}
                   onViewCashMemo={(tx) => setCashMemoTx(tx)}
+                  onDeleteTransaction={handleDeleteTransaction}
                 />
               )}
 
