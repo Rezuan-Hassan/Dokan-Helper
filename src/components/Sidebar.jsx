@@ -26,6 +26,7 @@ export default function Sidebar({
   state,
   canInstallApp = false,
   onInstallApp,
+  isDemoMode = false,
 }) {
   const { t, lang } = useLanguage();
   const { td, fc, fn } = useLocalize();
@@ -195,10 +196,20 @@ export default function Sidebar({
           {onSignOut && (
             <button
               onClick={onSignOut}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-100/80 hover:text-white bg-white/5 hover:bg-rose-500/20 border border-white/10 rounded-xl transition"
+              className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-xl transition ${
+                isDemoMode
+                  ? 'text-emerald-100 hover:text-white bg-[#10B981]/20 hover:bg-[#10B981]/30 border-emerald-400/30'
+                  : 'text-emerald-100/80 hover:text-white bg-white/5 hover:bg-rose-500/20 border-white/10'
+              }`}
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>{t('sidebar.signOut')}</span>
+              <span>
+                {isDemoMode
+                  ? lang === 'bn'
+                    ? 'দোকানদার লগইন'
+                    : 'Shopkeeper Login'
+                  : t('sidebar.signOut')}
+              </span>
             </button>
           )}
         </div>

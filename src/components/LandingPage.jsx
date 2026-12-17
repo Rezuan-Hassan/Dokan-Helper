@@ -21,6 +21,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 export default function LandingPage({
   onOpenAuth,
   onOpenDocs,
+  onOpenDemo,
   canInstallApp = false,
   onInstallApp,
 }) {
@@ -184,6 +185,17 @@ export default function LandingPage({
               </button>
             )}
 
+            {onOpenDemo && (
+              <button
+                type="button"
+                onClick={onOpenDemo}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-[#054437] border border-emerald-200 text-xs font-bold transition shadow-2xs"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#10B981]" />
+                <span>{lang === 'bn' ? 'লাইভ ডেমো' : 'Live Demo'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => onOpenAuth('login')}
@@ -227,6 +239,19 @@ export default function LandingPage({
               ))}
             </div>
             <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+              {onOpenDemo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenDemo();
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#054437] flex items-center justify-center gap-1"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#10B981]" />
+                  <span>{lang === 'bn' ? 'লাইভ ডেমো' : 'Live Demo'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

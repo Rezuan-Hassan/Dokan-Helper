@@ -22,6 +22,20 @@ import {
   hasLatinLetters,
   resolveWithDictionary,
 } from '../utils/localize';
+import {
+  confirmDemoTransaction,
+  collectDemoDuePayment,
+  markDemoBakiPaid,
+  adjustDemoInventoryStock,
+  deleteDemoTransactionWithRollback,
+  updateDemoCustomerPhone,
+  addDemoInventoryItem,
+  importDemoBulkRows,
+} from './demoLedger';
+
+function isDemoUser(userId) {
+  return !userId || userId === 'demo-bismillah-store';
+}
 
 // -------------------------------------------------------------
 // STRICT SUPABASE SCHEMA WHITELIST & PAYLOAD SANITIZER
@@ -768,6 +782,9 @@ export async function simulateReceiptScan(presetType = 'wholesale_memo') {
 // -------------------------------------------------------------
 
 export async function confirmTransaction(txData, currentState, userId) {
+  if (isDemoUser(userId)) {
+    return confirmDemoTransaction(txData, currentState);
+  }
   if (!userId || !supabase) {
     throw new Error('Authentication required to save transactions.');
   }
@@ -1109,6 +1126,9 @@ export async function collectDuePayment(
   currentState,
   userId
 ) {
+  if (isDemoUser(userId)) {
+    return collectDemoDuePayment({ customerId, amount, paymentMethod, note }, currentState);
+  }
   if (!userId || !supabase) {
     throw new Error('Authentication required.');
   }
@@ -1182,6 +1202,9 @@ export async function collectDuePayment(
 }
 
 export async function markBakiPaid(bakiId, currentState, userId) {
+  if (isDemoUser(userId)) {
+    return markDemoBakiPaid(bakiId, currentState);
+  }
   if (!userId || !supabase) {
     throw new Error('Authentication required.');
   }
@@ -1237,7 +1260,10 @@ export async function markBakiPaid(bakiId, currentState, userId) {
   };
 }
 
-export async function updateInventoryStock(itemId, newStockCount, userId) {
+export async function updateInventoryStock(itemId, newStockCount, userId, currentState = null) {
+  if (isDemoUser(userId)) {
+    return adjustDemoInventoryStock(itemId, newStockCount, { decreaseMode: 'correction' }, currentState);
+  }
   if (!userId || !supabase) throw new Error('Authentication required.');
   const safeStock = Math.max(0, Number(newStockCount) || 0);
   const { error } = await supabase
@@ -1260,7 +1286,10 @@ export async function updateInventoryStock(itemId, newStockCount, userId) {
  * - Increase (+delta): optionally records an Inventory Restock expense in transactions.
  * - Decrease (-delta): supports 'cash_sale' (records Cash Sale + profit), 'damage', or 'correction'.
  */
-export async function adjustInventoryStock(item, newStockCount, options = {}, userId) {
+export async function adjustInventoryStock(item, newStockCount, options = {}, userId, currentState = null) {
+  if (isDemoUser(userId)) {
+    return adjustDemoInventoryStock(item, newStockCount, options, currentState);
+  }
   if (!userId || !supabase) throw new Error('Authentication required.');
   if (!item?.id) throw new Error('Inventory item is required.');
 
@@ -1377,6 +1406,9 @@ export async function adjustInventoryStock(item, newStockCount, options = {}, us
  * - Due Collection (Baki Payment / Settlement): restores collected amount back to customer's due balance.
  */
 export async function deleteTransactionWithRollback(txId, currentState, userId) {
+  if (isDemoUser(userId)) {
+    return deleteDemoTransactionWithRollback(txId, currentState);
+  }
   if (!userId || !supabase) throw new Error('Authentication required.');
   if (!txId) throw new Error('Transaction ID is required.');
 
@@ -1535,7 +1567,10 @@ export async function deleteTransactionWithRollback(txId, currentState, userId) 
   return { success: true, state: freshState, deletedTx: tx };
 }
 
-export async function updateCustomerPhone(customerId, phone, userId) {
+export async function updateCustomerPhone(customerId, phone, userId, currentState = null) {
+  if (isDemoUser(userId)) {
+    return updateDemoCustomerPhone(customerId, phone, currentState);
+  }
   if (!userId || !supabase) throw new Error('Authentication required.');
   if (!customerId) throw new Error('Customer ID is required.');
   const cleanPhone = normalizeBdPhone(phone);
@@ -1555,7 +1590,10 @@ export async function updateCustomerPhone(customerId, phone, userId) {
   return freshState;
 }
 
-export async function addInventoryItem(itemData, userId) {
+export async function addInventoryItem(itemData, userId, currentState = null) {
+  if (isDemoUser(userId)) {
+    return addDemoInventoryItem(itemData, currentState);
+  }
   if (!userId || !supabase) throw new Error('Authentication required.');
   const cleanName = (itemData.name || '').trim();
   if (!cleanName) throw new Error('Product name is required.');
@@ -2129,6 +2167,9 @@ export async function scanBulkDocument({
 }
 
 export async function importBulkRows({ mode, rows = [], logRestockExpense = true }, _currentState, userId) {
+  if (isDemoUser(userId)) {
+    return importDemoBulkRows({ mode, rows, logRestockExpense }, _currentState);
+  }
   if (!userId || !supabase) {
     throw new Error('Authentication required to import records.');
   }

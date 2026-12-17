@@ -10,6 +10,7 @@ export default function CommandBar({
   onTriggerReceiptScan,
   onUploadReceiptImage,
   isProcessing,
+  isDemoMode = false,
 }) {
   const { t, lang } = useLanguage();
   const [input, setInput] = useState(() => {
@@ -225,8 +226,32 @@ export default function CommandBar({
         </div>
       )}
 
-      {/* Quick Action Presets */}
+      {/* Quick Action Presets + 1-Click Demo Test Chips */}
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        {isDemoMode && (
+          <>
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => onCommandSubmit('২ কেজি মিনিকেট চাল বিক্রি ৩০০ টাকা')}
+              className="text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-[#054437] border border-emerald-200 px-3 py-1 rounded-full transition disabled:opacity-50"
+            >
+              {lang === 'bn'
+                ? '✨ চেষ্টা করুন: ২ কেজি মিনিকেট চাল বিক্রি ৩০০ টাকা'
+                : '✨ Try: ২ কেজি মিনিকেট চাল বিক্রি ৩০০ টাকা'}
+            </button>
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => onCommandSubmit('রহিম মিয়া ৫০০ টাকা বাকি নিলো')}
+              className="text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 px-3 py-1 rounded-full transition disabled:opacity-50"
+            >
+              {lang === 'bn'
+                ? '✨ চেষ্টা করুন: রহিম মিয়া ৫০০ টাকা বাকি নিলো'
+                : '✨ Try: রহিম মিয়া ৫০০ টাকা বাকি নিলো'}
+            </button>
+          </>
+        )}
         {presets.map((p, idx) => (
           <button
             key={idx}

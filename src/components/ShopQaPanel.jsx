@@ -3,9 +3,9 @@ import { HelpCircle, Send, Sparkles, Database, CheckCircle2, AlertCircle, ArrowR
 import { askShopQuestion } from '../services/dokanApi';
 
 const PRESET_QUESTIONS = [
+  { labelBn: "আজকের লাভ কত এবং কোন পণ্য কম আছে?", labelEn: "Today's profit & low stock?", query: "আজকের লাভ কত এবং কোন পণ্য কম আছে?" },
   { labelBn: "সবচেয়ে বেশি বাকি কার?", labelEn: "Who has the highest due?", query: "সবচেয়ে বেশি বাকি কার?" },
   { labelBn: "কোন কোন পণ্য স্টকে কম?", labelEn: "Which items are low in stock?", query: "কোন কোন পণ্য স্টকে কম?" },
-  { labelBn: "আজকের মোট লাভ কত?", labelEn: "What is today's net profit?", query: "আজকের মোট লাভ কত?" }
 ];
 
 export default function ShopQaPanel({ state }) {

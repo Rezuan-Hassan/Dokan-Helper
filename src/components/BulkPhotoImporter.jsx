@@ -73,6 +73,7 @@ export default function BulkPhotoImporter({
   existingCustomers = [],
   onClose,
   onApproveImport,
+  isDemoMode = false,
 }) {
   const { t } = useLanguage();
   const [step, setStep] = useState('upload'); // 'upload' | 'scanning' | 'review'
@@ -162,6 +163,62 @@ export default function BulkPhotoImporter({
     const file = e.target.files?.[0];
     if (file) processFile(file);
     e.target.value = '';
+  };
+
+  const handleTrySampleKhata = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 520;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Lined notebook paper background
+    ctx.fillStyle = '#FFFDF7';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#DCE6F2';
+    ctx.lineWidth = 1.5;
+    for (let y = 80; y < 500; y += 44) {
+      ctx.beginPath();
+      ctx.moveTo(30, y);
+      ctx.lineTo(690, y);
+      ctx.stroke();
+    }
+    // Red margin line
+    ctx.strokeStyle = '#F29B9B';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(90, 20);
+    ctx.lineTo(90, 500);
+    ctx.stroke();
+
+    // Khata header & rows
+    ctx.fillStyle = '#1E293B';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('বাকি খাতা — বিসমিল্লাহ স্টোর', 115, 60);
+
+    ctx.font = '22px sans-serif';
+    const sampleLines = [
+      '১. মোঃ রহিম মিয়া (01712345678) — ৪৫০ টাকা',
+      '২. সালমা বেগম (01819876543) — ৩২০ টাকা',
+      '৩. করিম শেখ (01723456789) — ২৫০ টাকা',
+      '৪. জামাল উদ্দিন — ১৮০ টাকা (চাল ও ডাল)',
+    ];
+    sampleLines.forEach((line, idx) => {
+      ctx.fillText(line, 115, 118 + idx * 64);
+    });
+
+    canvas.toBlob(
+      (blob) => {
+        if (blob) {
+          const sampleFile = new File([blob], 'sample-baki-khata.jpg', {
+            type: 'image/jpeg',
+          });
+          processFile(sampleFile);
+        }
+      },
+      'image/jpeg',
+      0.9
+    );
   };
 
   const handleDrop = (e) => {
@@ -341,6 +398,16 @@ export default function BulkPhotoImporter({
                       <Camera className="w-4 h-4 text-[#10B981]" />
                       {t('bulk.useCamera')}
                     </button>
+                    {isDemoMode && (
+                      <button
+                        type="button"
+                        onClick={handleTrySampleKhata}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#054437] border border-emerald-200 text-sm font-bold transition"
+                      >
+                        <Sparkles className="w-4 h-4 text-[#10B981]" />
+                        <span>Try Sample Khata Note</span>
+                      </button>
+                    )}
                   </div>
 
                   <input

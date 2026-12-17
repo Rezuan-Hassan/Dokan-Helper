@@ -26,6 +26,7 @@ import { usePwaInstall } from './hooks/usePwaInstall';
 import BrandLogo from './components/BrandLogo';
 
 import { supabase, isSupabaseConfigured } from './lib/supabase';
+import { loadDemoState, resetDemoState } from './services/demoData';
 import {
   createEmptyDokanState,
   fetchDokanState,
@@ -58,7 +59,12 @@ export default function App() {
   const [dataLoading, setDataLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState('synced');
 
-  const [state, setState] = useState(() => createEmptyDokanState());
+  const [state, setState] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return loadDemoState();
+    }
+    return createEmptyDokanState();
+  });
   const [currentTab, setCurrentTab] = useState(() => {
     if (typeof window !== 'undefined' && window.location.pathname === '/docs') {
       return 'docs';
@@ -67,7 +73,14 @@ export default function App() {
   });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
-  const [guestView, setGuestView] = useState('landing'); // 'landing' | 'login' | 'signup'
+  const [guestView, setGuestView] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const p = window.location.pathname;
+      if (p === '/welcome') return 'landing';
+      if (p === '/login') return 'login';
+    }
+    return 'demo';
+  }); // 'demo' | 'landing' | 'login' | 'signup'
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -96,8 +109,28 @@ export default function App() {
   // Shareable Digital Cash Memo Modal
   const [cashMemoTx, setCashMemoTx] = useState(null);
 
+  const navigateGuestRoute = (nextView, tabOverride = null) => {
+    setGuestView(nextView);
+    setCurrentTab(tabOverride || 'dashboard');
+    if (typeof window !== 'undefined') {
+      const pathMap = {
+        landing: '/welcome',
+        login: '/login',
+        signup: '/login',
+        demo: '/',
+      };
+      const targetPath = pathMap[nextView] || '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(null, '', targetPath);
+      }
+    }
+  };
+
   const handleTabChange = (tabId) => {
     setCurrentTab(tabId);
+    if (!user && tabId !== 'docs') {
+      setGuestView('demo');
+    }
     if (typeof window !== 'undefined') {
       const targetPath = tabId === 'docs' ? '/docs' : '/';
       if (window.location.pathname !== targetPath) {
@@ -108,10 +141,18 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
-      if (window.location.pathname === '/docs') {
+      const p = window.location.pathname;
+      if (p === '/docs') {
         setCurrentTab('docs');
+      } else if (p === '/welcome') {
+        setCurrentTab('dashboard');
+        setGuestView('landing');
+      } else if (p === '/login') {
+        setCurrentTab('dashboard');
+        setGuestView('login');
       } else {
         setCurrentTab('dashboard');
+        setGuestView('demo');
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -158,7 +199,7 @@ export default function App() {
 
       if (event === 'SIGNED_OUT' || (!nextUser && event !== 'INITIAL_SESSION')) {
         loadedForUserIdRef.current = null;
-        setState(createEmptyDokanState());
+        setState(loadDemoState());
       }
     });
 
@@ -171,7 +212,13 @@ export default function App() {
   // Fetch user's live shop data strictly when user.id changes (never on tab refocus)
   const currentUserId = user?.id || null;
   useEffect(() => {
-    if (!currentUserId) return;
+    if (!currentUserId) {
+      setState(loadDemoState());
+      return;
+    }
+    if (typeof window !== 'undefined' && (window.location.pathname === '/login' || window.location.pathname === '/welcome')) {
+      window.history.replaceState(null, '', '/');
+    }
     let mounted = true;
     const isInitialLoadForUser = loadedForUserIdRef.current !== currentUserId;
     if (isInitialLoadForUser) {
@@ -238,9 +285,18 @@ export default function App() {
     }
     clearCachedDokanState(user?.id);
     setUser(null);
-    setGuestView('landing');
-    setState(createEmptyDokanState());
+    setState(loadDemoState());
+    navigateGuestRoute('landing');
     showToast(t('toast.signedOut'), 'info');
+  };
+
+  const handleResetDemo = () => {
+    const fresh = resetDemoState();
+    setState(fresh);
+    showToast(
+      lang === 'bn' ? 'ডেমো দোকান রিসেট করা হয়েছে' : 'Demo store reset to initial state',
+      'info'
+    );
   };
 
   const handleCommandSubmit = async (queryText) => {
@@ -341,7 +397,7 @@ export default function App() {
 
   const handleUpdateCustomerPhone = async (customerId, phone) => {
     try {
-      const freshState = await updateCustomerPhone(customerId, phone, user?.id);
+      const freshState = await updateCustomerPhone(customerId, phone, user?.id, state);
       setState({ ...freshState });
       setSyncStatus('synced');
       showToast(t('toast.phoneUpdated'), 'success');
@@ -355,11 +411,12 @@ export default function App() {
     try {
       const freshState =
         options && typeof itemOrId === 'object' && itemOrId?.id
-          ? await adjustInventoryStock(itemOrId, newStockCount, options, user?.id)
+          ? await adjustInventoryStock(itemOrId, newStockCount, options, user?.id, state)
           : await updateInventoryStock(
               typeof itemOrId === 'object' ? itemOrId?.id : itemOrId,
               newStockCount,
-              user?.id
+              user?.id,
+              state
             );
       setState({ ...freshState });
       setSyncStatus('synced');
@@ -410,7 +467,7 @@ export default function App() {
 
   const handleAddInventoryItem = async (itemData) => {
     try {
-      const freshState = await addInventoryItem(itemData, user?.id);
+      const freshState = await addInventoryItem(itemData, user?.id, state);
       setState({ ...freshState });
       setSyncStatus('synced');
       showToast(t('toast.productAdded', { name: itemData.name }));
@@ -460,34 +517,41 @@ export default function App() {
     );
   }
 
-  // AUTH GATE: Show commercial Landing Page when unauthenticated, or Auth form when selected
-  if (!user) {
-    if (guestView === 'landing') {
-      return (
-        <LandingPage
-          onOpenAuth={(mode) => setGuestView(mode === 'signup' ? 'signup' : 'login')}
-          onOpenDocs={() => handleTabChange('docs')}
-          canInstallApp={canShowInstall}
-          onInstallApp={async () => {
-            const outcome = await promptInstall();
-            if (outcome === 'accepted') {
-              showToast(t('pwa.installedToast'), 'success');
-            }
-          }}
-        />
-      );
-    }
+  // GUEST ROUTES (/welcome -> Landing Page, /login -> AuthView, / -> Direct Demo Mode)
+  const isDemoMode = !user;
+  if (isDemoMode && guestView === 'landing') {
+    return (
+      <LandingPage
+        onOpenAuth={(mode) => navigateGuestRoute(mode === 'signup' ? 'signup' : 'login')}
+        onOpenDocs={() => handleTabChange('docs')}
+        onOpenDemo={() => navigateGuestRoute('demo')}
+        canInstallApp={canShowInstall}
+        onInstallApp={async () => {
+          const outcome = await promptInstall();
+          if (outcome === 'accepted') {
+            showToast(t('pwa.installedToast'), 'success');
+          }
+        }}
+      />
+    );
+  }
+
+  if (isDemoMode && (guestView === 'login' || guestView === 'signup')) {
     return (
       <AuthView
         initialMode={guestView}
-        onBack={() => setGuestView('landing')}
-        onAuthSuccess={(authedUser) => setUser(authedUser)}
+        onBack={() => navigateGuestRoute('landing')}
+        onTryDemo={() => navigateGuestRoute('demo')}
+        onAuthSuccess={(authedUser) => {
+          setUser(authedUser);
+          navigateGuestRoute('demo');
+        }}
       />
     );
   }
 
   return (
-    <ShopProfileProvider user={user}>
+    <ShopProfileProvider user={user} isDemoMode={isDemoMode}>
       <div className="min-h-screen bg-[#F4F7F6] text-slate-800 flex font-sans overflow-x-hidden">
         {/* Sidebar */}
         <Sidebar
@@ -495,7 +559,8 @@ export default function App() {
           setCurrentTab={handleTabChange}
           isMobileOpen={isMobileOpen}
           setIsMobileOpen={setIsMobileOpen}
-          onSignOut={handleSignOut}
+          isDemoMode={isDemoMode}
+          onSignOut={isDemoMode ? () => navigateGuestRoute('login') : handleSignOut}
           state={state}
           canInstallApp={canShowInstall}
           onInstallApp={async () => {
@@ -512,13 +577,18 @@ export default function App() {
           <Header
             currentTab={currentTab}
             setIsMobileOpen={setIsMobileOpen}
-            onSignOut={handleSignOut}
+            onSignOut={isDemoMode ? null : handleSignOut}
             shopInfo={state.shopInfo}
             userEmail={user?.email}
             syncStatus={syncStatus}
             inventory={state.inventory}
             customers={state.customersBaki}
             onNavigateTab={handleTabChange}
+            isDemoMode={isDemoMode}
+            onGoMainSite={() => navigateGuestRoute('landing')}
+            onResetDemo={handleResetDemo}
+            onOpenDocs={() => handleTabChange('docs')}
+            onOpenLogin={() => navigateGuestRoute('login')}
             canInstallApp={canShowInstall}
             onInstallApp={async () => {
               const outcome = await promptInstall();
@@ -545,6 +615,7 @@ export default function App() {
                 onTriggerReceiptScan={handleTriggerReceiptScan}
                 onUploadReceiptImage={handleUploadReceiptImage}
                 isProcessing={isProcessingCommand}
+                isDemoMode={isDemoMode}
               />
             </section>
           )}
@@ -675,6 +746,7 @@ export default function App() {
         existingCustomers={(state.customersBaki || []).map((c) => c.customerName).filter(Boolean)}
         onClose={() => setIsBulkImporterOpen(false)}
         onApproveImport={handleApproveBulkImport}
+        isDemoMode={isDemoMode}
       />
 
       {/* Floating Bottom-Right AI Helper */}

@@ -4,7 +4,9 @@ import {
   upsertShopProfile,
   uploadShopLogo,
   getSavedPersonalWhatsApp,
+  compressSquareLogo,
 } from '../services/profileApi';
+import { loadDemoProfile, saveDemoProfile } from '../services/demoData';
 
 const ShopProfileContext = createContext({
   profile: null,
@@ -14,14 +16,15 @@ const ShopProfileContext = createContext({
   refreshProfile: async () => null,
 });
 
-export function ShopProfileProvider({ user, children }) {
+export function ShopProfileProvider({ user, isDemoMode = false, children }) {
   const [profile, setProfile] = useState(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
 
   const refreshProfile = useCallback(async () => {
-    if (!user?.id) {
-      setProfile(null);
-      return null;
+    if (isDemoMode || !user?.id) {
+      const demoProf = loadDemoProfile();
+      setProfile(demoProf);
+      return demoProf;
     }
     setLoadingProfile(true);
     try {
@@ -50,7 +53,7 @@ export function ShopProfileProvider({ user, children }) {
     } finally {
       setLoadingProfile(false);
     }
-  }, [user?.id]);
+  }, [user?.id, isDemoMode]);
 
   useEffect(() => {
     refreshProfile();
@@ -58,20 +61,31 @@ export function ShopProfileProvider({ user, children }) {
 
   const saveProfile = useCallback(
     async (profileData) => {
-      if (!user?.id) throw new Error('Authentication required.');
+      if (isDemoMode || !user?.id) {
+        const nextDemo = saveDemoProfile({
+          ...loadDemoProfile(),
+          ...profileData,
+          user_id: 'demo-bismillah-store',
+        });
+        setProfile(nextDemo);
+        return nextDemo;
+      }
       const saved = await upsertShopProfile(user.id, profileData);
       setProfile(saved);
       return saved;
     },
-    [user?.id]
+    [user?.id, isDemoMode]
   );
 
   const uploadLogo = useCallback(
     async (file) => {
-      if (!user?.id) throw new Error('Authentication required.');
+      if (isDemoMode || !user?.id) {
+        const { dataUrl } = await compressSquareLogo(file, 256, 0.85);
+        return dataUrl;
+      }
       return uploadShopLogo(user.id, file);
     },
-    [user?.id]
+    [user?.id, isDemoMode]
   );
 
   return (

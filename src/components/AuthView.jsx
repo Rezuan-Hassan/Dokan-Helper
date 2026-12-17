@@ -21,7 +21,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useLanguage } from '../i18n/LanguageContext';
 import BrandLogo from './BrandLogo';
 
-export default function AuthView({ onAuthSuccess, initialMode = 'login', onBack }) {
+export default function AuthView({ onAuthSuccess, initialMode = 'login', onBack, onTryDemo }) {
   const { lang, setLang, t } = useLanguage();
   const [mode, setMode] = useState(initialMode === 'signup' ? 'signup' : 'login'); // 'login' | 'signup'
   const [shopName, setShopName] = useState('');
@@ -383,6 +383,32 @@ export default function AuthView({ onAuthSuccess, initialMode = 'login', onBack 
               )}
             </button>
           </form>
+
+          {/* Subtle Return to Landing Page or Live Demo */}
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex items-center gap-1 text-slate-500 hover:text-[#054437] transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{lang === 'bn' ? 'মূল ওয়েবসাইট' : 'Main Website'}</span>
+              </button>
+            )}
+            {onTryDemo && (
+              <button
+                type="button"
+                onClick={onTryDemo}
+                className="inline-flex items-center gap-1 text-[#059669] hover:text-[#054437] transition ml-auto"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'bn' ? 'লাইভ ডেমো দেখুন (লগইন ছাড়া)' : 'Try Live Demo (No Login)'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </main>
     </div>
