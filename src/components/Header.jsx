@@ -20,6 +20,7 @@ export default function Header({
   onResetDemo,
   onOpenDocs,
   onOpenLogin,
+  lastSavedAt = 0,
 }) {
   const { lang, setLang, t } = useLanguage();
   const { td, fn, fd } = useLocalize();
@@ -27,15 +28,38 @@ export default function Header({
   const [now, setNow] = useState(() => new Date());
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    if (!lastSavedAt) return undefined;
+    setJustSaved(true);
+    const id = setTimeout(() => setJustSaved(false), 1500);
+    return () => clearTimeout(id);
+  }, [lastSavedAt]);
+
   const emailPrefix = userEmail ? String(userEmail).split('@')[0] : '';
   const shopName = td(profile?.shop_name || shopInfo?.name || t('header.storeManager'));
   const ownerName = td(profile?.owner_name || shopInfo?.proprietor || emailPrefix || t('header.storeManager'));
+  const greetingName = isDemoMode ? shopName : (ownerName || shopName);
+  const hour = now.getHours();
+  const greetingPrefix =
+    lang === 'bn'
+      ? hour < 12
+        ? 'শুভ সকাল'
+        : hour < 17
+        ? 'শুভ দুপুর'
+        : 'শুভ সন্ধ্যা'
+      : hour < 12
+      ? 'Good Morning'
+      : hour < 17
+      ? 'Good Afternoon'
+      : 'Good Evening';
+  const greetingText = greetingName ? `${greetingPrefix}, ${greetingName}` : greetingPrefix;
   const isSynced = syncStatus === 'synced';
 
   const safeInventory = Array.isArray(inventory) ? inventory : [];
@@ -66,17 +90,21 @@ export default function Header({
 
         <div className="flex items-center gap-2.5 min-w-0">
           <h1 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
-            {t('header.welcomeBack')}
+            {greetingText}
           </h1>
           <span
-            className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+            className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition-all duration-200 ${
               isSynced
                 ? 'text-emerald-200 bg-white/10 border-white/15'
                 : 'text-amber-200 bg-amber-500/20 border-amber-300/30'
             }`}
           >
             {isSynced ? (
-              <Cloud className="w-3 h-3 text-emerald-300" />
+              <span
+                className={`w-2 h-2 rounded-full bg-emerald-400 shrink-0 ${
+                  justSaved ? 'animate-saved-pulse' : ''
+                }`}
+              />
             ) : (
               <CloudOff className="w-3 h-3 text-amber-300" />
             )}
@@ -268,17 +296,18 @@ export default function Header({
                 <Settings className="w-3.5 h-3.5" />
                 <span>{t('nav.shopProfile')}</span>
               </button>
-              {isDemoMode && onOpenDocs && (
+              {(onOpenDocs || onNavigateTab) && (
                 <button
                   type="button"
                   onClick={() => {
                     setProfileMenuOpen(false);
-                    onOpenDocs();
+                    if (onOpenDocs) onOpenDocs();
+                    else onNavigateTab?.('docs');
                   }}
-                  className="md:hidden w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-emerald-50 hover:text-[#059669] font-semibold transition"
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-emerald-50 hover:text-[#059669] font-semibold transition"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>Docs</span>
+                  <span>{lang === 'bn' ? 'সিস্টেম ডক্স' : 'System Docs'}</span>
                 </button>
               )}
               {isDemoMode && onResetDemo && (

@@ -159,39 +159,16 @@ export default function Sidebar({
 
         {/* Bottom Snapshot & Sign Out */}
         <div className="p-4 border-t border-white/10 space-y-3">
-          <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs space-y-1.5">
-            <div className="flex justify-between text-emerald-100/75">
-              <span>{t('sidebar.todaySales')}</span>
-              <span className="font-bold text-emerald-300">{fc(todaySales)}</span>
-            </div>
-            <div className="flex justify-between text-emerald-100/75">
-              <span>{t('sidebar.totalDue')}</span>
-              <span className="font-bold text-amber-300">{fc(totalDue)}</span>
-            </div>
-          </div>
-
           {canInstallApp && onInstallApp && (
             <button
               type="button"
               onClick={onInstallApp}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-white bg-[#10B981] hover:bg-[#16B381] rounded-xl shadow-xs transition"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-white bg-[#10B981] hover:bg-[#16B381] rounded-xl shadow-xs transition-all duration-200 active:scale-[0.97]"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{t('pwa.installApp')}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setCurrentTab('docs');
-              setIsMobileOpen(false);
-            }}
-            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-medium text-emerald-200/75 hover:text-white hover:bg-white/5 rounded-xl transition"
-          >
-            <FileText className="w-3 h-3" />
-            <span>{lang === 'bn' ? 'সিস্টেম ডকস' : 'System Docs'}</span>
-          </button>
 
           {onSignOut && (
             <button

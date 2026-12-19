@@ -73,6 +73,8 @@ export default function App() {
   });
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [lastSavedAt, setLastSavedAt] = useState(0);
+  const toastTimerRef = useRef(null);
   const [guestView, setGuestView] = useState(() => {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname;
@@ -274,9 +276,13 @@ export default function App() {
 
   const showToast = (message, type = 'success', extra = {}) => {
     setToast({ message, type, ...extra });
-    setTimeout(() => {
+    if (type === 'success') {
+      setLastSavedAt(Date.now());
+    }
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
       setToast(null);
-    }, 5500);
+    }, 2200);
   };
 
   const handleSignOut = async () => {
@@ -589,6 +595,7 @@ export default function App() {
             onResetDemo={handleResetDemo}
             onOpenDocs={() => handleTabChange('docs')}
             onOpenLogin={() => navigateGuestRoute('login')}
+            lastSavedAt={lastSavedAt}
             canInstallApp={canShowInstall}
             onInstallApp={async () => {
               const outcome = await promptInstall();
@@ -605,8 +612,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Content Container */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
+        {/* Content Container (generous bottom padding so floating helper never blocks Quick Sell tiles) */}
+        <main className="flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24 space-y-6 max-w-7xl w-full mx-auto">
           {/* AI Command Bar (hidden on full-page Smart Assistant & Sell Product POS tabs) */}
           {currentTab !== 'ai-assistant' && currentTab !== 'sell' && (
             <section>

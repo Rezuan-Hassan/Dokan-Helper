@@ -774,14 +774,9 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         } border-slate-200/80 bg-slate-50/70 flex flex-col transition-all duration-200 shrink-0 hidden md:flex`}
       >
         <div className="p-3.5 border-b border-slate-200/70 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={handleNewChat}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-xs transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{t('assistant.newChat')}</span>
-          </button>
+          <span className="text-xs font-bold text-slate-600 px-1">
+            {lang === 'bn' ? 'আগের চ্যাট' : 'History'}
+          </span>
           <button
             type="button"
             onClick={() => setIsSidebarOpen(false)}
@@ -832,7 +827,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
 
       {/* Main Split-Pane Right Area */}
       <div className="flex-1 flex flex-col min-w-0 bg-white/60">
-        {/* Top Bar: Model Selector + Live Context Pill + New Chat */}
+        {/* Top Bar: Clean Shop Helper Title + Single New Chat */}
         <div className="px-4 sm:px-5 py-3 border-b border-slate-200/80 bg-white/80 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             {!isSidebarOpen && (
@@ -846,65 +841,20 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
               </button>
             )}
 
-            {/* Model Selector Dropdown */}
-            <div className="relative" ref={dropdownRef}>
-              <button
-                type="button"
-                onClick={() => setIsModelMenuOpen(prev => !prev)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-800 transition"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-brand-600" />
-                <span>{activeModel.name}</span>
-                <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded border ${activeModel.badgeClass}`}>
-                  {activeModel.badge}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-
-              {isModelMenuOpen && (
-                <div className="absolute left-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-1.5 z-40 space-y-1">
-                  {MODELS.map((m) => {
-                    const isActive = m.id === selectedModelId;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedModelId(m.id);
-                          setIsModelMenuOpen(false);
-                        }}
-                        className={`w-full text-left p-2.5 rounded-xl transition flex items-start justify-between gap-2 ${
-                          isActive ? 'bg-brand-50/70 border border-brand-200' : 'hover:bg-slate-50'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-bold text-slate-900">{m.name}</span>
-                            <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded border ${m.badgeClass}`}>
-                              {m.badge}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{m.desc}</p>
-                        </div>
-                        {isActive && <Check className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200 text-[#059669] flex items-center justify-center">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm font-extrabold text-slate-900 tracking-tight">
+                {lang === 'bn' ? 'দোকান হেল্পার' : 'Shop Helper'}
+              </h2>
             </div>
-
-            {/* Live Context Pill */}
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Live Context: ON</span>
-            </span>
           </div>
 
           <button
             type="button"
             onClick={handleNewChat}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold transition-all duration-150 active:scale-[0.97]"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{t('assistant.newChat')}</span>
@@ -1058,26 +1008,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
               className="w-full resize-none bg-transparent text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none px-1"
             />
 
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-                  <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
-                  {activeModel.name}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setVoiceLang(prev => (prev === 'bn-BD' ? 'en-US' : 'bn-BD'))}
-                  title="Switch voice recognition language"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-2 py-1 rounded-lg transition"
-                >
-                  <Globe className="w-3 h-3 text-slate-400" />
-                  <span>{voiceLang === 'bn-BD' ? 'বাংলা (bn-BD)' : 'English (en-US)'}</span>
-                </button>
-                <span className="hidden sm:inline text-[10px] text-slate-400">
-                  Enter to send · Shift+Enter for new line
-                </span>
-              </div>
-
+            <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
               <div className="flex items-center gap-2">
                 <button
                   type="button"

@@ -91,49 +91,16 @@ export default function CommandBar({
   ];
 
   return (
-    <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 sm:p-5 shadow-glass space-y-3">
-      {/* Top Label & Voice Language Pill */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold">
-            <Sparkles className="w-3.5 h-3.5 text-[#10B981]" />
-            <span>{t('commandBar.badge')}</span>
+    <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 sm:p-5 shadow-glass space-y-3 animate-fade-in-up">
+      {/* Listening indicator only (no technical badges or duplicate language switch) */}
+      {isListening && (
+        <div className="flex items-center">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
+            <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+            <span>{t('voice.listening')}</span>
           </div>
-          <span className="text-xs text-slate-400 hidden sm:inline">
-            {t('commandBar.subtitle')}
-          </span>
         </div>
-
-        <div className="flex items-center gap-2">
-          <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-[11px] font-semibold">
-            <button
-              type="button"
-              onClick={() => setSpeechLang('bn-BD')}
-              className={`px-2 py-0.5 rounded-md transition ${
-                speechLang === 'bn-BD' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500'
-              }`}
-            >
-              বাংলা
-            </button>
-            <button
-              type="button"
-              onClick={() => setSpeechLang('en-US')}
-              className={`px-2 py-0.5 rounded-md transition ${
-                speechLang === 'en-US' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-500'
-              }`}
-            >
-              EN
-            </button>
-          </div>
-
-          {isListening && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              <span>{t('voice.listening')}</span>
-            </div>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* Input Form */}
       <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5">
@@ -257,7 +224,7 @@ export default function CommandBar({
             key={idx}
             type="button"
             onClick={() => setInput(p.text)}
-            className="text-xs font-medium bg-[#F4F7F6] hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-[#E2EBE7] hover:border-emerald-200 px-3 py-1 rounded-full transition"
+            className="text-xs font-semibold bg-[#F4F7F6] hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-[#E2EBE7] hover:border-emerald-200 px-3.5 py-2 rounded-full min-h-[36px] whitespace-nowrap transition-all duration-150 active:scale-[0.97]"
           >
             + {p.label}
           </button>

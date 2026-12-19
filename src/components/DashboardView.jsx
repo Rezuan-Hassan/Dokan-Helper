@@ -39,6 +39,7 @@ import {
   resolveShopWhatsApp,
 } from '../utils/whatsapp';
 import { ProductBadgeIcon, getTransactionIconMeta } from '../utils/productIconMapper';
+import AnimatedAmount from './AnimatedAmount';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 import DailyClosingModal from './DailyClosingModal';
 
@@ -276,7 +277,7 @@ export default function DashboardView({
   const kpiCards = [
     {
       label: t('dashboard.todaySales'),
-      value: fc(todaySales),
+      value: <AnimatedAmount value={todaySales} />,
       sub: todaySales > 0 ? t('dashboard.salesSub') : t('dashboard.noSalesSub'),
       icon: TrendingUp,
       circleBg: 'bg-emerald-100 text-emerald-600',
@@ -293,14 +294,14 @@ export default function DashboardView({
     {
       label: t('dashboard.netProfit'),
       value: fc(todayNetProfit),
-      sub: t('dashboard.profitMargin', { pct: fn(marginPct) }),
+      sub: todayNetProfit > 0 ? t('dashboard.profitMargin') : t('dashboard.noProfitYet'),
       icon: Wallet,
       circleBg: 'bg-violet-100 text-violet-600',
-      subColor: todayNetProfit >= 0 ? 'text-emerald-600' : 'text-rose-600',
+      subColor: todayNetProfit > 0 ? 'text-emerald-600' : 'text-slate-500',
     },
     {
       label: t('dashboard.totalDue'),
-      value: fc(totalBaki),
+      value: <AnimatedAmount value={totalBaki} />,
       sub:
         pendingCustomersCount > 0
           ? t('dashboard.pendingCustomers', { count: fn(pendingCustomersCount) })
@@ -343,15 +344,12 @@ export default function DashboardView({
         </div>
       )}
 
-      {/* Page Title + Daily Closing Trigger */}
+      {/* Page Title + Daily Closing Trigger (single greeting lives in Header) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
             {t('dashboard.title')}
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {t('dashboard.subtitle', { name: ownerGreeting })}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -369,7 +367,7 @@ export default function DashboardView({
                       `📊 *${shopName}* — আজকের সারসংক্ষেপ`,
                       `• মোট বিক্রি: ${fc(todaySales)}`,
                       `• মোট খরচ: ${fc(todayExpenses)}`,
-                      `• নিট লাভ: ${fc(netProfit)}`,
+                      `• নিট লাভ: ${fc(todayNetProfit)}`,
                       `• মোট বাকি: ${fc(totalBaki)}`,
                       lowList ? `\n⚠️ কম স্টক:\n${lowList}` : '',
                     ]
@@ -379,7 +377,7 @@ export default function DashboardView({
                       `📊 *${shopName}* — Shop Summary`,
                       `• Today's Sales: ${fc(todaySales)}`,
                       `• Today's Expenses: ${fc(todayExpenses)}`,
-                      `• Net Profit: ${fc(netProfit)}`,
+                      `• Net Profit: ${fc(todayNetProfit)}`,
                       `• Total Dues: ${fc(totalBaki)}`,
                       lowList ? `\n⚠️ Low Stock:\n${lowList}` : '',
                     ]
@@ -425,7 +423,7 @@ export default function DashboardView({
               return (
                 <div
                   key={idx}
-                  className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass hover:shadow-glass-hover transition"
+                  className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] transition-all duration-200 animate-fade-in-up"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-500">{kpi.label}</span>
@@ -825,7 +823,7 @@ export default function DashboardView({
                   key={item.id}
                   type="button"
                   onClick={() => addToCart(item)}
-                  className="text-left p-2.5 rounded-xl border border-[#E8EFEC] hover:border-[#10B981] hover:bg-emerald-50/40 transition group flex items-start gap-2"
+                  className="text-left p-3 min-h-[68px] rounded-xl border border-[#E8EFEC] hover:border-[#10B981] hover:bg-emerald-50/40 hover:-translate-y-0.5 hover:shadow-sm active:scale-[0.97] transition-all duration-150 group flex items-start gap-2.5"
                 >
                   <ProductBadgeIcon name={item.name} category={item.category} size="sm" />
                   <div className="min-w-0 flex-1">
