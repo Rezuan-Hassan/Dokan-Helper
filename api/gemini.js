@@ -339,22 +339,25 @@ const AssistantChatOutputSchema = z.object({
 // -------------------------------------------------------------
 
 const MODEL_DISPLAY_NAMES = {
-  'gemini-3.5-flash-lite': 'Gemini Flash-Lite',
-  'gemma-4-31b-it': 'Gemma 4 31B (Google)',
-  'gemma-4-26b-a4b-it': 'Gemma 4 26B MoE (Google)',
-  'openai/gpt-oss-120b': 'GPT-OSS 120B (Groq)',
-  'openai/gpt-oss-20b': 'GPT-OSS 20B (Groq)',
+  'gemini-2.5-flash': 'Gemini 2.5 Flash',
+  'gemini-2.0-flash': 'Gemini 2.0 Flash',
+  'gemma-4-31b-it': 'Gemma 4 31B',
+  'gemma-4-26b-a4b-it': 'Gemma 4 26B MoE',
+  'llama-3.3-70b-versatile': 'Llama 3.3 70B',
+  'openai/gpt-oss-120b': 'GPT-OSS 120B',
+  'openai/gpt-oss-20b': 'GPT-OSS 20B',
 };
 
 const DEFAULT_GOOGLE_MODELS = [
-  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash',
   'gemma-4-31b-it',
   'gemma-4-26b-a4b-it',
 ];
 
 const DEFAULT_GROQ_MODELS = [
-  'openai/gpt-oss-20b',
+  'llama-3.3-70b-versatile',
   'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
 ];
 
 async function callGoogleModel(ai, model, contents, temperature = 0.2) {
@@ -1012,176 +1015,98 @@ Return strictly a valid JSON object matching this exact structure (no extra text
       return validated;
     };
 
-    const isOpenRouterSelected =
-      requestedProvider === 'openrouter' ||
-      modelId === 'openrouter:nemotron-super-vl-free' ||
-      String(modelId).startsWith('openrouter:');
-    const isGroqSelected = requestedProvider === 'groq' || String(modelId).startsWith('openai/');
+    // Automatic Priority Failover Chain (No manual user switcher):
+    // 1. Primary: Google Gemini (gemini-2.5-flash)
+    // 2. Secondary: Groq (llama-3.3-70b-versatile) — SKIPPED automatically if request contains an image
+    // 3. Last Fallback: OpenRouter (Nemotron 3.5 Super VL / resolved :free model)
+    const hasImageAttachment = Boolean(
+      payload?.image || payload?.base64Image || (Array.isArray(payload?.images) && payload.images.length > 0)
+    );
 
-    if (isOpenRouterSelected) {
-      // Primary: Nemotron 3.5 Super VL (Free) via OpenRouter -> Backup OpenRouter :free -> Groq -> Gemini
-      if (hasOpenRouter) {
-        try {
-          const catalog = await resolveOpenRouterModels();
-          const { text: rawText, modelUsed } = await callOpenRouter({
-            messages: [{ role: 'user', content: chatPrompt }],
-            modelCandidates: Array.from(
-              new Set([...catalog.nemotronChain, ...catalog.backendTextFreeChain])
-            ),
-            jsonMode: true,
-            temperature: 0.2,
-          });
-          const validated = parseChatPayload(rawText);
-          return sendJson(res, 200, {
-            success: true,
-            fallback: false,
-            provider: `Nemotron 3.5 Super VL (${modelUsed})`,
-            source: 'openrouter',
-            data: validated,
-          });
-        } catch (orErr) {
-          console.warn('[AI Router] OpenRouter Nemotron failed, failing over to Groq/Gemini:', orErr.message);
-        }
+    // Tier 1: Primary — Google Gemini
+    if (hasGemini) {
+      try {
+        const { text: rawText, provider: modelLabel, modelId: usedId } = await callGoogleCascade(
+          ai,
+          [chatPrompt],
+          0.2,
+          ['gemini-2.5-flash', ...DEFAULT_GOOGLE_MODELS.filter((m) => m !== 'gemini-2.5-flash')]
+        );
+        const validated = parseChatPayload(rawText);
+        const modelUsed = MODEL_DISPLAY_NAMES[usedId] || modelLabel || 'Gemini 2.5 Flash';
+        return sendJson(res, 200, {
+          success: true,
+          fallback: false,
+          provider: 'gemini',
+          modelUsed,
+          source: 'gemini',
+          data: validated,
+        });
+      } catch (googleErr) {
+        console.warn('[AI Router] Primary Gemini failed, failing over:', googleErr.message);
       }
+    }
 
-      if (hasGroq) {
-        try {
-          const { text: rawText, provider } = await callGroqCascade(chatPrompt, 0.2, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
-          const validated = parseChatPayload(rawText);
-          return sendJson(res, 200, {
-            success: true,
-            fallback: false,
-            provider,
-            source: provider,
-            data: validated,
-          });
-        } catch (groqErr) {
-          console.warn('[AI Router] Groq failover failed for OpenRouter chat:', groqErr.message);
-        }
+    // Tier 2: Secondary — Groq (text-only; skipped automatically for image/vision requests)
+    if (hasGroq && !hasImageAttachment) {
+      try {
+        const { text: rawText, provider: modelLabel, modelId: usedId } = await callGroqCascade(
+          chatPrompt,
+          0.2,
+          DEFAULT_GROQ_MODELS
+        );
+        const validated = parseChatPayload(rawText);
+        const modelUsed = MODEL_DISPLAY_NAMES[usedId] || modelLabel || 'Llama 3.3 70B';
+        return sendJson(res, 200, {
+          success: true,
+          fallback: false,
+          provider: 'groq',
+          modelUsed,
+          source: 'groq',
+          data: validated,
+        });
+      } catch (groqErr) {
+        console.warn('[AI Router] Secondary Groq failed, failing over to OpenRouter:', groqErr.message);
       }
+    }
 
-      if (hasGemini) {
-        try {
-          const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, DEFAULT_GOOGLE_MODELS);
-          const validated = parseChatPayload(rawText);
-          return sendJson(res, 200, {
-            success: true,
-            fallback: false,
-            provider,
-            source: provider,
-            data: validated,
-          });
-        } catch (googleErr) {
-          console.error('[AI Router] Gemini failover failed for OpenRouter chat:', googleErr.message);
-        }
-      }
-    } else if (!isGroqSelected) {
-      // Primary: Requested Google Model (gemini-3.5-flash-lite / gemma-4-31b-it / gemma-4-26b-a4b-it)
-      if (hasGemini) {
-        const googleQueue = [
-          modelId,
-          ...DEFAULT_GOOGLE_MODELS.filter(m => m !== modelId),
-        ];
-        try {
-          const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, googleQueue);
-          const validated = parseChatPayload(rawText);
-          return sendJson(res, 200, {
-            success: true,
-            fallback: false,
-            provider,
-            source: provider,
-            data: validated
-          });
-        } catch (googleErr) {
-          console.warn(`[AI Router] Google selection (${modelId}) failed, failing over to Groq:`, googleErr.message);
-        }
-      }
-
-      // Cross-provider failover -> Groq
-      if (hasGroq) {
-        try {
-          const { text: rawText, provider } = await callGroqCascade(chatPrompt, 0.2, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
-          const validated = parseChatPayload(rawText);
-          return sendJson(res, 200, {
-            success: true,
-            fallback: false,
-            provider,
-            source: provider,
-            data: validated
-          });
-        } catch (groqErr) {
-          console.error('[AI Router] Groq failover failed for assistant_chat:', groqErr.message);
-        }
-      }
-    } else {
-      // Primary: Requested Groq Model (openai/gpt-oss-120b / openai/gpt-oss-20b)
-      if (hasGroq) {
-        const groqQueue = [
-          modelId,
-          ...DEFAULT_GROQ_MODELS.filter(m => m !== modelId),
-        ];
-        try {
-          const { text: rawText, provider } = await callGroqCascade(chatPrompt, 0.2, groqQueue);
-          const validated = parseChatPayload(rawText);
-          return sendJson(res, 200, {
-            success: true,
-            fallback: false,
-            provider,
-            source: provider,
-            data: validated
-          });
-        } catch (groqErr) {
-          console.warn(`[AI Router] Groq selection (${modelId}) failed, failing over to Google/OpenRouter:`, groqErr.message);
-        }
-      }
-
-      // Cross-provider failover -> Google -> OpenRouter
-      if (hasGemini) {
-        try {
-          const { text: rawText, provider } = await callGoogleCascade(ai, [chatPrompt], 0.2, DEFAULT_GOOGLE_MODELS);
-          const validated = parseChatPayload(rawText);
-          return sendJson(res, 200, {
-            success: true,
-            fallback: false,
-            provider,
-            source: provider,
-            data: validated
-          });
-        } catch (googleErr) {
-          console.warn('[AI Router] Google failover failed for assistant_chat, trying OpenRouter:', googleErr.message);
-        }
-      }
-
-      if (hasOpenRouter) {
-        try {
-          const catalog = await resolveOpenRouterModels();
-          const { text: rawText, modelUsed } = await callOpenRouter({
-            messages: [{ role: 'user', content: chatPrompt }],
-            modelCandidates: catalog.backendTextFreeChain,
-            jsonMode: true,
-            temperature: 0.2,
-          });
-          const validated = parseChatPayload(rawText);
-          return sendJson(res, 200, {
-            success: true,
-            fallback: false,
-            provider: `OpenRouter (${modelUsed})`,
-            source: 'openrouter',
-            data: validated,
-          });
-        } catch (orErr) {
-          console.error('[AI Router] OpenRouter failover failed for assistant_chat:', orErr.message);
-        }
+    // Tier 3: Last Fallback — OpenRouter
+    if (hasOpenRouter) {
+      try {
+        const catalog = await resolveOpenRouterModels();
+        const { text: rawText, modelUsed: rawSlug } = await callOpenRouter({
+          messages: [{ role: 'user', content: chatPrompt }],
+          modelCandidates: Array.from(
+            new Set([...catalog.nemotronChain, ...catalog.backendTextFreeChain])
+          ),
+          jsonMode: true,
+          temperature: 0.2,
+        });
+        const validated = parseChatPayload(rawText);
+        const prettyOpenRouter = String(rawSlug || '').toLowerCase().includes('nemotron')
+          ? 'Nemotron 3.5 Super VL'
+          : (String(rawSlug || '').split('/').pop()?.replace(/:free$/i, '') || 'OpenRouter Free');
+        return sendJson(res, 200, {
+          success: true,
+          fallback: false,
+          provider: 'openrouter',
+          modelUsed: prettyOpenRouter,
+          source: 'openrouter',
+          data: validated,
+        });
+      } catch (orErr) {
+        console.error('[AI Router] Tertiary OpenRouter failed for assistant_chat:', orErr.message);
       }
     }
 
     return sendJson(res, 200, {
       success: false,
       fallback: true,
-      provider: 'Local Parser (Offline Fallback)',
+      provider: 'offline',
+      modelUsed: '',
       source: 'Local Parser (Offline Fallback)',
       message: 'AI unavailable for assistant_chat, using local fallback.',
-      mode: 'offline_fallback'
+      mode: 'offline_fallback',
     });
   }
 

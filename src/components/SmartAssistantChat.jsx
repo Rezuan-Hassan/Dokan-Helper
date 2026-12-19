@@ -16,6 +16,7 @@ import {
   Ban,
   Bot,
   User as UserIcon,
+  Store,
   Globe,
   AlertTriangle,
   Loader2
@@ -27,57 +28,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import CartItemsEditor from './CartItemsEditor';
-
-const MODELS = [
-  {
-    id: 'gemini-3.5-flash-lite',
-    name: 'Gemini Flash-Lite',
-    provider: 'google',
-    badge: 'GOOGLE',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    desc: 'Ultra-fast, low-latency multimodal model',
-  },
-  {
-    id: 'gemma-4-31b-it',
-    name: 'Gemma 4 31B (Google)',
-    provider: 'google',
-    badge: 'GOOGLE',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    desc: 'Google flagship open-weights instruction model',
-  },
-  {
-    id: 'gemma-4-26b-a4b-it',
-    name: 'Gemma 4 26B MoE (Google)',
-    provider: 'google',
-    badge: 'GOOGLE',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    desc: 'High-efficiency Mixture-of-Experts model',
-  },
-  {
-    id: 'openai/gpt-oss-120b',
-    name: 'GPT-OSS 120B (Groq)',
-    provider: 'groq',
-    badge: 'GROQ',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    desc: 'High-capacity 120B open reasoning model',
-  },
-  {
-    id: 'openai/gpt-oss-20b',
-    name: 'GPT-OSS 20B (Groq)',
-    provider: 'groq',
-    badge: 'GROQ',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    desc: 'Instant response time for lightweight daily tasks',
-  },
-  {
-    id: 'openrouter:nemotron-super-vl-free',
-    name: 'Nemotron 3.5 Super VL (Free)',
-    provider: 'openrouter',
-    badge: 'OPENROUTER',
-    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-    desc: 'Free multimodal & reasoning model via OpenRouter',
-  },
-];
+import ShopHelperLogo from './ShopHelperLogo';
 
 // Lightweight safe Markdown renderer for assistant replies (bold, lists, tables, line breaks)
 function MarkdownMessage({ content = '' }) {
@@ -471,10 +422,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   });
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-
-  // Model Selector state (Default: Gemini Flash-Lite)
-  const [selectedModelId, setSelectedModelId] = useState('gemini-3.5-flash-lite');
-  const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [shopLogoError, setShopLogoError] = useState(false);
 
   // Composer & Voice state (persisted across app/tab switches)
   const AI_CHAT_DRAFT_KEY = 'dokan_draft_ai_chat';
@@ -502,11 +450,17 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const [voiceLang, setVoiceLang] = useState('bn-BD');
 
   const messagesEndRef = useRef(null);
-  const dropdownRef = useRef(null);
 
-  const activeModel = MODELS.find(m => m.id === selectedModelId) || MODELS[0];
   const activeSession = sessions.find(s => s.id === activeSessionId) || null;
   const messages = activeSession?.messages || [];
+
+  const shopLogoUrl = profile?.logo_url || '';
+  const shopDisplayName = String(profile?.shop_name || state?.shopInfo?.name || '').trim();
+  const shopInitial = shopDisplayName ? shopDisplayName.charAt(0).toUpperCase() : '';
+
+  useEffect(() => {
+    setShopLogoError(false);
+  }, [shopLogoUrl]);
 
   // Reload sessions if user changes
   useEffect(() => {
@@ -541,17 +495,6 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, isSending]);
-
-  // Close model dropdown on outside click
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setIsModelMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   // Cleanup speech recognition on unmount
   useEffect(() => {
@@ -626,8 +569,6 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         history: historyForApi,
         state,
         shopProfile: profile,
-        modelId: activeModel.id,
-        provider: activeModel.provider,
         lang,
       });
 
@@ -635,7 +576,8 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         id: `msg-${Date.now()}-a`,
         role: 'assistant',
         content: res.reply || 'Done.',
-        provider: res.provider,
+        modelUsed: res.modelUsed || '',
+        provider: res.provider || '',
         mode: res.mode,
         proposedAction: res.proposedAction || null,
         actionStatus: res.mode === 'action' && res.proposedAction ? 'pending' : null,
@@ -841,10 +783,8 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
               </button>
             )}
 
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-emerald-50 border border-emerald-200 text-[#059669] flex items-center justify-center">
-                <Sparkles className="w-4 h-4" />
-              </div>
+            <div className="flex items-center gap-2.5">
+              <ShopHelperLogo size="md" />
               <h2 className="text-sm font-extrabold text-slate-900 tracking-tight">
                 {lang === 'bn' ? 'দোকান হেল্পার' : 'Shop Helper'}
               </h2>
@@ -903,11 +843,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                     key={msg.id}
                     className={`flex items-start gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
                   >
-                    {!isUser && (
-                      <div className="w-8 h-8 rounded-xl bg-brand-50 border border-brand-200 text-brand-700 flex items-center justify-center shrink-0 mt-0.5">
-                        <Bot className="w-4 h-4" />
-                      </div>
-                    )}
+                    {!isUser && <ShopHelperLogo size="md" className="mt-0.5" />}
 
                     <div
                       className={`max-w-[85%] rounded-2xl px-4 py-3 ${
@@ -916,9 +852,9 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                           : 'bg-white border border-slate-200/90 shadow-2xs w-full'
                       }`}
                     >
-                      {!isUser && msg.provider && (
+                      {!isUser && msg.modelUsed && (
                         <div className="text-[10px] font-bold text-slate-400 mb-1 flex items-center gap-1.5">
-                          <span>{msg.provider}</span>
+                          <span>{msg.modelUsed}</span>
                         </div>
                       )}
 
@@ -954,8 +890,21 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                     </div>
 
                     {isUser && (
-                      <div className="w-8 h-8 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0 mt-0.5">
-                        <UserIcon className="w-4 h-4" />
+                      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full overflow-hidden border border-emerald-200 bg-emerald-50 text-[#054437] flex items-center justify-center shrink-0 mt-0.5">
+                        {shopLogoUrl && !shopLogoError ? (
+                          <img
+                            src={shopLogoUrl}
+                            alt={shopDisplayName || 'Shop'}
+                            onError={() => setShopLogoError(true)}
+                            className="w-full h-full object-cover rounded-full"
+                          />
+                        ) : shopInitial ? (
+                          <span className="text-xs font-extrabold text-[#054437]">
+                            {shopInitial}
+                          </span>
+                        ) : (
+                          <Store className="w-4 h-4 text-[#059669]" />
+                        )}
                       </div>
                     )}
                   </div>
@@ -964,9 +913,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
 
               {isSending && (
                 <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-brand-50 border border-brand-200 text-brand-700 flex items-center justify-center shrink-0">
-                    <Bot className="w-4 h-4" />
-                  </div>
+                  <ShopHelperLogo size="md" />
                   <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 text-xs text-slate-500 flex items-center gap-2">
                     <span className="w-3.5 h-3.5 border-2 border-brand-300 border-t-brand-600 rounded-full animate-spin" />
                     <span>{t('assistant.thinking')}</span>

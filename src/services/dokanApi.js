@@ -670,7 +670,7 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
           title = `Expense: ${itemSummary || 'Shop Operating Expense'}`;
         }
 
-        const modelProvider = json.provider || json.source || 'Gemini Flash-Lite';
+        const modelProvider = json.modelUsed || json.provider || json.source || '';
 
         return {
           success: true,
@@ -1946,8 +1946,6 @@ export async function sendAssistantChat({
   history = [],
   state,
   shopProfile = null,
-  modelId = 'gemini-3.5-flash-lite',
-  provider = 'google',
   lang = 'en',
 }) {
   if (!message || !message.trim()) {
@@ -2009,8 +2007,6 @@ export async function sendAssistantChat({
           message: message.trim(),
           history: history.slice(-8).map(m => ({ role: m.role, content: m.content })),
           shopContext,
-          modelId,
-          provider,
           lang,
         },
       }),
@@ -2036,7 +2032,8 @@ export async function sendAssistantChat({
         return {
           success: true,
           isOfflineFallback: false,
-          provider: json.provider || json.source || modelId,
+          provider: json.provider || json.source || '',
+          modelUsed: json.modelUsed || '',
           mode: json.data.mode || 'answer',
           reply: json.data.reply || '',
           proposedAction: proposed,
@@ -2057,7 +2054,8 @@ export async function sendAssistantChat({
     return {
       success: true,
       isOfflineFallback: true,
-      provider: 'Local Parser (Offline)',
+      provider: 'offline',
+      modelUsed: '',
       mode: 'action',
       reply: `I parsed your entry offline. Please review and confirm before saving:`,
       proposedAction: {
@@ -2079,7 +2077,8 @@ export async function sendAssistantChat({
   return {
     success: true,
     isOfflineFallback: true,
-    provider: qaFallback.source || 'Local Engine (Offline)',
+    provider: 'offline',
+    modelUsed: '',
     mode: 'answer',
     reply: `${qaFallback.answerBn ? qaFallback.answerBn + '\n\n' : ''}${qaFallback.answer}`,
     proposedAction: null,
