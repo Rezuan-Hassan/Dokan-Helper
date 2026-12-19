@@ -51,7 +51,7 @@ import {
 import { formatTaka } from '../services/dokanApi';
 
 // ----------------------------------------------------------------------
-// DEFAULT TEAM & CONFIGURATION DATA (Team "Straw Hat")
+// DEFAULT TEAM & CONFIGURATION DATA (Team "Straw_Hat")
 // ----------------------------------------------------------------------
 
 const INITIAL_TEAM_MEMBERS = [
@@ -115,7 +115,7 @@ const DEFAULT_DOCS_CONFIG = {
   visibilityMode: 'public_override', // 'public_override' | 'schedule' | 'offline'
   scheduleStart: '2026-06-10T00:00',
   scheduleEnd: '2026-06-14T23:59',
-  teamName: 'Straw Hat',
+  teamName: 'Straw_Hat',
   youtubeEmbedUrl: 'https://www.youtube.com/embed/RorJJeAx33A',
   team: INITIAL_TEAM_MEMBERS,
   hiddenSections: []
@@ -128,6 +128,9 @@ export default function DocsView({ state: liveState, user, onNavigateTab }) {
       const saved = localStorage.getItem('dokan_docs_config');
       if (saved) {
         const parsed = JSON.parse(saved);
+        if (!parsed.teamName || parsed.teamName === 'Straw Hat') {
+          parsed.teamName = 'Straw_Hat';
+        }
         if (parsed.youtubeEmbedUrl === 'https://www.youtube.com/embed/dQw4w9WgXcQ' || !parsed.youtubeEmbedUrl) {
           parsed.youtubeEmbedUrl = 'https://www.youtube.com/embed/RorJJeAx33A';
         }
@@ -237,7 +240,7 @@ Dokan Helper is an AI-powered smart business management platform tailored for sm
 ### Core Architecture
 - **Frontend:** React (Vite) + Tailwind CSS + Lucide Icons + Recharts
 - **Security:** Zero client-side API key exposure. All LLM calls proxy via \`/api/gemini\`
-- **AI Routing:** Frontier multi-model router (Google Gemini + Groq Qwen/Llama) with 3-tier offline resilience
+- **AI Routing:** Automatic 4-tier failover (Gemini 3.5 Flash-Lite → Groq GPT-OSS 120B/20B → OpenRouter Nemotron 3.5 Super VL / openrouter/free → Smart Offline Assistant)
 - **Verification:** Zod schema validation & Human-in-the-Loop (HITL) approval
 
 ## Team "${config.teamName}"
@@ -268,7 +271,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
   // Section Navigation Index
   const SECTIONS = [
     { id: 'pitch-deck', title: 'YC Pitch Deck (12 Slides)', icon: Target },
-    { id: 'team-section', title: 'Team "Straw Hat"', icon: Users },
+    { id: 'team-section', title: 'Team "Straw_Hat"', icon: Users },
     { id: 'product-overview', title: 'Product Overview', icon: Smartphone },
     { id: 'live-analytics', title: 'Live System Analytics', icon: TrendingUp },
     { id: 'feature-matrix', title: 'Live Feature Matrix', icon: Layers },
@@ -679,7 +682,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
               <p className="text-xs text-slate-600 leading-relaxed pl-8">
                 Five years ago, natural speech-to-text in Bengali was unusable, smartphones were expensive, and LLM inference cost dollars per prompt.
                 Today, 4G covers 95% of Bangladesh, mobile financial services (bKash/Nagad) have normalized digital balance tracking, and ultra-fast frontier models
-                (OpenRouter Nemotron 3.5 Super VL, Groq GPT-OSS/Llama, and Google Gemini 3.5 Flash-Lite / Gemma 4) parse complete transactions in <strong>under 450ms for a fraction of a cent</strong> with automatic cross-provider failover.
+                (Gemini 3.5 Flash-Lite, Groq GPT-OSS 120B/20B, and OpenRouter Nemotron 3.5 Super VL / OpenRouter Free) parse complete transactions in <strong>under 450ms for a fraction of a cent</strong> with automatic cross-provider failover and a Smart Offline Assistant fallback.
               </p>
             </div>
 
@@ -904,7 +907,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
           </section>
 
           {/* ==================================================================== */}
-          {/* SECTION B: TEAM "STRAW HAT" (All 6 Real Members) */}
+          {/* SECTION B: TEAM "STRAW_HAT" (All 6 Real Members) */}
           {/* ==================================================================== */}
           <section id="team-section" className="glass-panel rounded-3xl p-6 sm:p-8 shadow-glass border border-slate-200/80 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
@@ -961,7 +964,11 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                             e.target.style.display = 'none';
                             e.target.nextSibling.style.display = 'flex';
                           }}
-                          className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shadow-xs"
+                          className={`w-16 h-16 rounded-2xl object-cover border border-slate-200 shadow-xs ${
+                            member.name && (member.name.includes('Musfiqur') || member.name.includes('Sompod'))
+                              ? 'object-top'
+                              : 'object-center'
+                          }`}
                         />
                         {/* Fallback Initials Avatar */}
                         <div 
@@ -1278,7 +1285,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                     <td className="py-2.5 px-3 font-semibold">Multi-Provider AI Router & Failover</td>
                     <td className="py-2.5 px-3">Production</td>
                     <td className="py-2.5 px-3"><span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px]">Production Live</span></td>
-                    <td className="py-2.5 px-3 text-slate-500 font-mono">OpenRouter (Nemotron 3.5 VL) + Groq + Gemini</td>
+                    <td className="py-2.5 px-3 text-slate-500 font-mono">Gemini 3.5 Flash-Lite → GPT-OSS → Nemotron 3.5 Super VL → Offline</td>
                   </tr>
                   <tr className="hover:bg-slate-50/70 transition">
                     <td className="py-2.5 px-3 font-semibold">Sell Product POS & Branded Cash Memo</td>
@@ -1388,7 +1395,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                 <rect x="615" y="58" width="150" height="26" rx="8" fill="#FFFFFF" stroke="#DDD6FE" />
                 <text x="690" y="75" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#7C3AED">Gemini 3.5 Flash-Lite</text>
                 <rect x="615" y="90" width="150" height="26" rx="8" fill="#FFFFFF" stroke="#DDD6FE" />
-                <text x="690" y="107" textAnchor="middle" fontSize="10" fontWeight="bold" fill="#6D28D9">Groq Qwen 3.8 / Llama 3.3</text>
+                <text x="690" y="107" textAnchor="middle" fontSize="9.5" fontWeight="bold" fill="#6D28D9">GPT-OSS / Nemotron VL</text>
 
                 {/* Feedback loop back down to HITL & Storage */}
                 <path d="M 690 130 L 690 185 L 350 185" fill="none" stroke="#94A3B8" strokeWidth="2" markerEnd="url(#arrow)" />
@@ -1509,10 +1516,10 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                   <span>AI & Model Routing</span>
                 </div>
                 <ul className="text-xs text-slate-500 space-y-1">
-                  <li>• OpenRouter (`Nemotron 3.5 Super VL (Free)` &amp; `:free` pool)</li>
-                  <li>• @google/genai (Gemini 2.5/3.5 Flash-Lite / Gemma 4)</li>
-                  <li>• Groq Cloud API (Llama 3.3 70B &amp; GPT-OSS)</li>
-                  <li>• Client-side Hybrid BM25 Retrieval</li>
+                  <li>• Tier 1: Gemini 3.5 Flash-Lite / 3.1 Flash-Lite</li>
+                  <li>• Tier 2: Groq GPT-OSS 120B / 20B (text only)</li>
+                  <li>• Tier 3: OpenRouter Nemotron 3.5 Super VL / Free</li>
+                  <li>• Tier 4: Smart Offline Assistant (অফলাইন সহায়ক)</li>
                 </ul>
               </div>
 
@@ -1536,9 +1543,9 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                 </div>
                 <ul className="text-xs text-slate-500 space-y-1">
                   <li>• Zod v3 Runtime Sanitization</li>
-                  <li>• Safe Number Preprocessing</li>
-                  <li>• Human-in-the-Loop Confirmation</li>
-                  <li>• Zero Client Key Exposure</li>
+                  <li>• Per-Account (`user.id`) Chat &amp; Storage Isolation</li>
+                  <li>• Stateless Serverless Router + Supabase RLS</li>
+                  <li>• Dynamic Per-Message Model Attribution</li>
                 </ul>
               </div>
 
@@ -1598,7 +1605,8 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
 {
   "success": true,
   "fallback": false,
-  "provider": "Gemini 3.8 Flash",
+  "provider": "gemini",
+  "modelUsed": "Gemini 3.5 Flash-Lite",
   "data": {
     "type": "sale" | "expense" | "baki_add" | "baki_payment" | "restock",
     "matchedCustomerId": "baki-1" | null,
@@ -1627,7 +1635,8 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
 {`// Response Output:
 {
   "success": true,
-  "provider": "Qwen 3.8 27B (Groq)",
+  "provider": "groq",
+  "modelUsed": "GPT-OSS 120B",
   "data": {
     "answer": "Karim Store has the highest outstanding balance of ৳ 3,400.",
     "answerBn": "সবচেয়ে বেশি বাকি আছে করিম স্টোরের, মোট ৳ ৩,৪০০।",
@@ -1666,27 +1675,27 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   <tr className="hover:bg-slate-50/70 transition">
+                    <td className="py-2.5 px-3 font-mono font-bold">assistant_chat</td>
+                    <td className="py-2.5 px-3 text-brand-700 font-semibold">Gemini 3.5 Flash-Lite (3.1 Fallback)</td>
+                    <td className="py-2.5 px-3 text-purple-700">GPT-OSS 120B / 20B → Nemotron 3.5 Super VL</td>
+                    <td className="py-2.5 px-3 text-slate-500">Smart Offline Assistant (অফলাইন সহায়ক)</td>
+                  </tr>
+                  <tr className="hover:bg-slate-50/70 transition">
                     <td className="py-2.5 px-3 font-mono font-bold">parse_command</td>
                     <td className="py-2.5 px-3 text-brand-700 font-semibold">Gemini 3.5 Flash-Lite</td>
-                    <td className="py-2.5 px-3 text-purple-700">Groq Qwen 3.8 27B</td>
-                    <td className="py-2.5 px-3 text-slate-500">Client regex parser</td>
+                    <td className="py-2.5 px-3 text-purple-700">GPT-OSS 120B / 20B → OpenRouter Free</td>
+                    <td className="py-2.5 px-3 text-slate-500">Smart Offline Command Parser</td>
                   </tr>
                   <tr className="hover:bg-slate-50/70 transition">
-                    <td className="py-2.5 px-3 font-mono font-bold">shop_qa</td>
-                    <td className="py-2.5 px-3 text-purple-700 font-semibold">Groq Qwen 3.8 27B / Llama 3.3</td>
-                    <td className="py-2.5 px-3 text-brand-700">Gemini 3.8 Flash</td>
-                    <td className="py-2.5 px-3 text-slate-500">Local BM25 rule synthesis</td>
-                  </tr>
-                  <tr className="hover:bg-slate-50/70 transition">
-                    <td className="py-2.5 px-3 font-mono font-bold">scan_receipt</td>
-                    <td className="py-2.5 px-3 text-brand-700 font-semibold">Gemini 3.8 Flash Vision</td>
-                    <td className="py-2.5 px-3 text-slate-500">Preset OCR Engine</td>
-                    <td className="py-2.5 px-3 text-slate-500">Manual review modal</td>
+                    <td className="py-2.5 px-3 font-mono font-bold">scan_bulk_document</td>
+                    <td className="py-2.5 px-3 text-brand-700 font-semibold">Gemini 3.5 Flash-Lite Vision</td>
+                    <td className="py-2.5 px-3 text-sky-700">Nemotron 3.5 Super VL (Groq bypassed)</td>
+                    <td className="py-2.5 px-3 text-slate-500">Offline bilingual guidance notice</td>
                   </tr>
                   <tr className="hover:bg-slate-50/70 transition">
                     <td className="py-2.5 px-3 font-mono font-bold">generate_insights</td>
-                    <td className="py-2.5 px-3 text-purple-700 font-semibold">Groq Qwen 3.8 (Cached)</td>
-                    <td className="py-2.5 px-3 text-brand-700">Gemini 3.8 Flash</td>
+                    <td className="py-2.5 px-3 text-brand-700 font-semibold">Gemini 3.5 Flash-Lite</td>
+                    <td className="py-2.5 px-3 text-purple-700">GPT-OSS 120B / 20B → OpenRouter Free</td>
                     <td className="py-2.5 px-3 text-slate-500">Deterministic rule alerts</td>
                   </tr>
                 </tbody>
@@ -1872,7 +1881,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                   <span className="text-[10px] text-slate-400">Current Release</span>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Integrated full 12-slide YC Pitch Deck, Team "Straw Hat" roster with real DIU founders, live app data telemetry sync, passcode-protected Admin Panel (PIN: 2026), instant Markdown/PDF export, and clean SPA route support.
+                  Integrated full 12-slide YC Pitch Deck, Team "Straw_Hat" roster with real DIU founders, live app data telemetry sync, passcode-protected Admin Panel (PIN: 2026), instant Markdown/PDF export, and clean SPA route support.
                 </p>
               </div>
 
@@ -1882,7 +1891,7 @@ ${config.team.map((m, idx) => `${idx + 1}. **${m.name}** — ${m.role} (${m.emai
                   <span className="text-[10px] text-slate-400">Previous</span>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Added Gemini 3.8/2.5 Flash + Groq Qwen 3.8 27B / Llama 3.3 failover routing, Zod runtime sanitization, "Ask Your Shop" hybrid Q&A, and 1-click UTF-8 BOM CSV export.
+                  Added automatic 4-tier failover (Gemini 3.5 Flash-Lite → Groq GPT-OSS 120B/20B → OpenRouter Nemotron 3.5 Super VL / Free → Smart Offline Assistant), per-account multi-tenant isolation, dynamic per-message model attribution, and 1-click UTF-8 BOM CSV export.
                 </p>
               </div>
 
