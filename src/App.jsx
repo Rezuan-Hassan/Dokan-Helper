@@ -199,9 +199,19 @@ export default function App() {
       activeUserIdRef.current = nextId;
       setUser(nextUser);
 
+      // Immediately purge transient modals/data on any account change (logout, login, switch)
+      setParsedHitlData(null);
+      setIsHitlModalOpen(false);
+      setCashMemoTx(null);
+      setIsBulkImporterOpen(false);
+      setToast(null);
+
       if (event === 'SIGNED_OUT' || (!nextUser && event !== 'INITIAL_SESSION')) {
         loadedForUserIdRef.current = null;
         setState(loadDemoState());
+      } else if (nextId && loadedForUserIdRef.current && loadedForUserIdRef.current !== nextId) {
+        loadedForUserIdRef.current = null;
+        setState(createEmptyDokanState());
       }
     });
 
@@ -290,6 +300,10 @@ export default function App() {
       await supabase.auth.signOut();
     }
     clearCachedDokanState(user?.id);
+    setParsedHitlData(null);
+    setIsHitlModalOpen(false);
+    setCashMemoTx(null);
+    setIsBulkImporterOpen(false);
     setUser(null);
     setState(loadDemoState());
     navigateGuestRoute('landing');
@@ -623,6 +637,7 @@ export default function App() {
                 onUploadReceiptImage={handleUploadReceiptImage}
                 isProcessing={isProcessingCommand}
                 isDemoMode={isDemoMode}
+                userId={user?.id || null}
               />
             </section>
           )}

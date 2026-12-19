@@ -3,19 +3,19 @@ import { Mic, MicOff, Sparkles, Send, Upload, Loader2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 
-const COMMAND_DRAFT_KEY = 'dokan_draft_command';
-
 export default function CommandBar({
   onCommandSubmit,
   onTriggerReceiptScan,
   onUploadReceiptImage,
   isProcessing,
   isDemoMode = false,
+  userId = null,
 }) {
   const { t, lang } = useLanguage();
+  const draftKey = userId ? `dokan_draft_command_${userId}` : 'dokan_draft_command_demo';
   const [input, setInput] = useState(() => {
     try {
-      return sessionStorage.getItem(COMMAND_DRAFT_KEY) || '';
+      return sessionStorage.getItem(draftKey) || '';
     } catch {
       return '';
     }
@@ -25,20 +25,28 @@ export default function CommandBar({
   const inputRef = useRef(null);
 
   useEffect(() => {
+    try {
+      setInput(sessionStorage.getItem(draftKey) || '');
+    } catch {
+      setInput('');
+    }
+  }, [draftKey]);
+
+  useEffect(() => {
     setSpeechLang(lang === 'bn' ? 'bn-BD' : 'en-US');
   }, [lang]);
 
   useEffect(() => {
     try {
       if (input) {
-        sessionStorage.setItem(COMMAND_DRAFT_KEY, input);
+        sessionStorage.setItem(draftKey, input);
       } else {
-        sessionStorage.removeItem(COMMAND_DRAFT_KEY);
+        sessionStorage.removeItem(draftKey);
       }
     } catch {
       // ignore storage errors
     }
-  }, [input]);
+  }, [input, draftKey]);
 
   // Auto-resize textarea cleanly up to ~4 rows
   useEffect(() => {
@@ -68,7 +76,7 @@ export default function CommandBar({
     onCommandSubmit(clean);
     setInput('');
     try {
-      sessionStorage.removeItem(COMMAND_DRAFT_KEY);
+      sessionStorage.removeItem(draftKey);
     } catch {}
   };
 

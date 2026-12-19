@@ -408,27 +408,32 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
 export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const { t, lang } = useLanguage();
   const { profile } = useShopProfile();
-  const storageKey = user?.id ? `dokan_chats_${user.id}` : null;
+  const activeOwnerId = user?.id || 'demo';
+  const isAuthedUser = Boolean(user?.id);
+  const storageKey = isAuthedUser ? `dokan_chats_${user.id}` : 'dokan_chats_demo';
+  const draftKey = isAuthedUser ? `dokan_draft_ai_chat_${user.id}` : 'dokan_draft_ai_chat_demo';
 
-  // Chat sessions scoped to user.id
-  const [sessions, setSessions] = useState(() => {
-    if (!storageKey) return [];
+  const readStoredSessions = (key, useSession) => {
     try {
-      const raw = localStorage.getItem(storageKey);
-      return raw ? JSON.parse(raw) : [];
+      const store = useSession ? sessionStorage : localStorage;
+      const raw = store.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
     }
-  });
+  };
+
+  // Chat sessions strictly scoped per account (authenticated -> localStorage, demo -> sessionStorage)
+  const [sessions, setSessions] = useState(() => readStoredSessions(storageKey, !isAuthedUser));
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [shopLogoError, setShopLogoError] = useState(false);
 
-  // Composer & Voice state (persisted across app/tab switches)
-  const AI_CHAT_DRAFT_KEY = 'dokan_draft_ai_chat';
+  // Composer draft strictly scoped per account
   const [input, setInput] = useState(() => {
     try {
-      return sessionStorage.getItem(AI_CHAT_DRAFT_KEY) || '';
+      return sessionStorage.getItem(draftKey) || '';
     } catch {
       return '';
     }
@@ -437,19 +442,23 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   useEffect(() => {
     try {
       if (input) {
-        sessionStorage.setItem(AI_CHAT_DRAFT_KEY, input);
+        sessionStorage.setItem(draftKey, input);
       } else {
-        sessionStorage.removeItem(AI_CHAT_DRAFT_KEY);
+        sessionStorage.removeItem(draftKey);
       }
     } catch {
       // ignore storage errors
     }
-  }, [input]);
+  }, [input, draftKey]);
+
   const [isSending, setIsSending] = useState(false);
   const [savingMsgId, setSavingMsgId] = useState(null);
   const [voiceLang, setVoiceLang] = useState('bn-BD');
 
   const messagesEndRef = useRef(null);
+  const activeOwnerIdRef = useRef(activeOwnerId);
+  const abortControllerRef = useRef(null);
+  const requestSeqRef = useRef(0);
 
   const activeSession = sessions.find(s => s.id === activeSessionId) || null;
   const messages = activeSession?.messages || [];
@@ -462,30 +471,34 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
     setShopLogoError(false);
   }, [shopLogoUrl]);
 
-  // Reload sessions if user changes
+  // Full state purge & abort in-flight AI requests whenever account changes (login/logout/switch/demo)
   useEffect(() => {
-    if (!storageKey) {
-      setSessions([]);
-      setActiveSessionId(null);
-      return;
+    activeOwnerIdRef.current = activeOwnerId;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
     }
-    try {
-      const raw = localStorage.getItem(storageKey);
-      const parsed = raw ? JSON.parse(raw) : [];
-      setSessions(parsed);
-      setActiveSessionId(parsed[0]?.id || null);
-    } catch {
-      setSessions([]);
-      setActiveSessionId(null);
-    }
-  }, [storageKey]);
+    requestSeqRef.current += 1;
+    setIsSending(false);
+    setSavingMsgId(null);
 
-  // Persist sessions to localStorage
+    const nextSessions = readStoredSessions(storageKey, !isAuthedUser);
+    setSessions(nextSessions);
+    setActiveSessionId(nextSessions[0]?.id || null);
+
+    try {
+      setInput(sessionStorage.getItem(draftKey) || '');
+    } catch {
+      setInput('');
+    }
+  }, [activeOwnerId, storageKey, draftKey, isAuthedUser]);
+
+  // Persist sessions strictly to the active account's store
   const persistSessions = (nextSessions) => {
     setSessions(nextSessions);
-    if (!storageKey) return;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(nextSessions));
+      const store = isAuthedUser ? localStorage : sessionStorage;
+      store.setItem(storageKey, JSON.stringify(nextSessions));
     } catch (e) {
       console.warn('Failed to persist chat sessions:', e);
     }
@@ -528,9 +541,17 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
 
     setInput('');
     try {
-      sessionStorage.removeItem(AI_CHAT_DRAFT_KEY);
+      sessionStorage.removeItem(draftKey);
     } catch {}
     setIsSending(true);
+
+    const reqOwnerId = activeOwnerIdRef.current;
+    const reqSeq = ++requestSeqRef.current;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     const userMsg = {
       id: `msg-${Date.now()}-u`,
@@ -561,7 +582,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
     }
     persistSessions(workingSessions);
 
-    const historyForApi = (workingSessions.find(s => s.id === targetSessionId)?.messages || []).slice(0, -1);
+    const historyForApi = (workingSessions.find(s => s.id === targetSessionId)?.messages || []).slice(0, -1).slice(-6);
 
     try {
       const res = await sendAssistantChat({
@@ -570,13 +591,20 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         state,
         shopProfile: profile,
         lang,
+        signal: controller.signal,
       });
 
+      // Discard stale response if user switched accounts or started another request
+      if (activeOwnerIdRef.current !== reqOwnerId || requestSeqRef.current !== reqSeq) {
+        return;
+      }
+
+      const fallbackLabel = lang === 'bn' ? 'অফলাইন সারাংশ' : 'Offline Summary';
       const assistantMsg = {
         id: `msg-${Date.now()}-a`,
         role: 'assistant',
         content: res.reply || 'Done.',
-        modelUsed: res.modelUsed || '',
+        modelUsed: res.modelUsed || (res.isOfflineFallback ? fallbackLabel : ''),
         provider: res.provider || '',
         mode: res.mode,
         proposedAction: res.proposedAction || null,
@@ -591,13 +619,17 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
       );
       persistSessions(afterSessions);
     } catch (err) {
+      if (err?.name === 'AbortError' || activeOwnerIdRef.current !== reqOwnerId || requestSeqRef.current !== reqSeq) {
+        return;
+      }
       console.error('AI Assistant chat error:', err);
       const safeErrorText = t('network.timeoutError');
       const errMsg = {
         id: `msg-${Date.now()}-err`,
         role: 'assistant',
         content: safeErrorText,
-        provider: 'System',
+        modelUsed: lang === 'bn' ? 'অফলাইন সারাংশ' : 'Offline Summary',
+        provider: 'offline',
         mode: 'answer',
         isError: true,
         retryText: text,
@@ -610,7 +642,9 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
       );
       persistSessions(afterSessions);
     } finally {
-      setIsSending(false);
+      if (activeOwnerIdRef.current === reqOwnerId && requestSeqRef.current === reqSeq) {
+        setIsSending(false);
+      }
     }
   };
 

@@ -1947,12 +1947,13 @@ export async function sendAssistantChat({
   state,
   shopProfile = null,
   lang = 'en',
+  signal = undefined,
 }) {
   if (!message || !message.trim()) {
     throw new Error('Message cannot be empty');
   }
 
-  const currentState = state || activeInMemoryState || createEmptyDokanState();
+  const currentState = state || createEmptyDokanState();
   const retrieved = hybridRetrieve(message, currentState);
 
   const resolvedShopName = shopProfile?.shop_name || currentState.shopInfo?.name || 'My Dokan';
@@ -1968,9 +1969,11 @@ export async function sendAssistantChat({
       owner_name: resolvedOwnerName,
     },
     metricsSummary: retrieved.metricsSummary,
-    inventory: (currentState.inventory || []).slice(0, 40).map(i => ({
+    inventory: (currentState.inventory || []).slice(0, 60).map(i => ({
       id: i.id,
       name: i.name,
+      name_en: i.nameEn || i.name_en || i.name,
+      name_bn: i.nameBn || i.name_bn || '',
       category: i.category,
       stock: i.stock,
       unit: i.unit,
@@ -1978,34 +1981,70 @@ export async function sendAssistantChat({
       buy_price: i.costPrice,
       low_stock_threshold: i.lowStockThreshold,
     })),
-    customers: (currentState.customersBaki || []).slice(0, 40).map(c => ({
+    dues: (currentState.customersBaki || []).slice(0, 60).map(c => ({
+      id: c.id,
+      customerName: c.customerName,
+      name: c.customerName,
+      amount: c.totalDue,
+      total_due: c.totalDue,
+      phone: c.phone || '',
+    })),
+    customers: (currentState.customersBaki || []).slice(0, 60).map(c => ({
       id: c.id,
       name: c.customerName,
       total_due: c.totalDue,
-      phone: c.phone,
+      phone: c.phone || '',
     })),
-    recentTransactions: (currentState.transactions || []).slice(0, 15).map(t => ({
-      type: t.type,
-      item_name: t.itemName,
-      quantity: t.quantity,
-      unit: t.unit,
-      amount: t.amount,
-      payment_method: t.paymentMethod,
-      customer_name: t.customer,
-      note: t.note || t.description,
-      date: t.dateKey,
+    recentTransactions: (currentState.transactions || []).slice(0, 20).map(tx => ({
+      date: tx.dateKey || tx.createdAt || '',
+      type: tx.type,
+      itemName: tx.itemName || '',
+      item_name: tx.itemName || '',
+      items: Array.isArray(tx.items)
+        ? tx.items.map(it => ({
+            item_name: it?.item_name || '',
+            name_bn: it?.name_bn || '',
+            quantity: it?.quantity ?? null,
+            unit: it?.unit || '',
+            line_total: it?.line_total ?? 0,
+          }))
+        : [],
+      quantity: tx.quantity ?? null,
+      unit: tx.unit || '',
+      amount: Number(tx.amount) || 0,
+      paidAmount: tx.paidAmount ?? null,
+      dueAmount: tx.dueAmount ?? null,
+      paymentMethod: tx.paymentMethod || 'Cash',
+      customerName: tx.customer || 'Walk-in Customer',
+      customer_name: tx.customer || 'Walk-in Customer',
+      note: tx.note || tx.description || '',
     })),
   };
+
+  // Attach Supabase access token when signed in so backend can verify caller identity
+  const headers = { 'Content-Type': 'application/json' };
+  try {
+    if (supabase) {
+      const { data: sessData } = await supabase.auth.getSession();
+      const accessToken = sessData?.session?.access_token;
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+    }
+  } catch {
+    // non-fatal for Demo Mode
+  }
 
   try {
     const res = await fetchWithTimeout('/api/gemini', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
+      signal,
       body: JSON.stringify({
         action: 'assistant_chat',
         payload: {
           message: message.trim(),
-          history: history.slice(-8).map(m => ({ role: m.role, content: m.content })),
+          history: history.slice(-6).map(m => ({ role: m.role, content: m.content })),
           shopContext,
           lang,
         },
@@ -2041,11 +2080,33 @@ export async function sendAssistantChat({
       }
     }
   } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
     console.warn('assistant_chat request failed, using offline fallback:', err);
   }
 
+  const offlineLabel = lang === 'bn' ? 'অফলাইন সারাংশ' : 'Offline Summary';
+
+  // Local security guard: refuse cross-account / API key / database requests even offline
+  const lowerQuery = normalizeBengaliNumerals(message.toLowerCase());
+  if (/(other user|other account|other shop|another shop|api key|service role|database password|অন্য দোকান|অন্য অ্যাকাউন্ট)/i.test(lowerQuery)) {
+    return {
+      success: true,
+      isOfflineFallback: true,
+      provider: 'offline',
+      modelUsed: offlineLabel,
+      mode: 'answer',
+      reply:
+        lang === 'bn'
+          ? 'দুঃখিত, আমি শুধুমাত্র বর্তমানে লগইন করা আপনার দোকানের হিসাব থেকেই উত্তর দিতে পারি। অন্য কোনো অ্যাকাউন্ট বা দোকানের তথ্য দেখানোর অনুমতি আমার নেই।'
+          : 'Sorry, I can only access and answer using the currently signed-in shop’s own records. I cannot view or reveal data from any other account or shop.',
+      proposedAction: null,
+    };
+  }
+
   // Graceful offline fallback
-  const lower = normalizeBengaliNumerals(message.toLowerCase());
+  const lower = lowerQuery;
   const looksLikeAction = /\d/.test(lower) && /(bikri|bechlam|sold|sale|baki|due|khoroch|expense|bill|restock|kinlam|shodh|বিক্রি|বাকি|খরচ|কিনলাম|শোধ|টাকা|taka|tk)/i.test(lower);
 
   if (looksLikeAction) {
@@ -2055,9 +2116,12 @@ export async function sendAssistantChat({
       success: true,
       isOfflineFallback: true,
       provider: 'offline',
-      modelUsed: '',
+      modelUsed: offlineLabel,
       mode: 'action',
-      reply: `I parsed your entry offline. Please review and confirm before saving:`,
+      reply:
+        lang === 'bn'
+          ? 'অফলাইনে হিসাবটি প্রস্তুত করা হয়েছে। সেভ করার আগে যাচাই ও নিশ্চিত করুন:'
+          : 'I parsed your entry offline. Please review and confirm before saving:',
       proposedAction: {
         type: p.type,
         matchedItemId: p.matchedInventoryId,
@@ -2073,14 +2137,38 @@ export async function sendAssistantChat({
     };
   }
 
+  // Support local lookup for recent sales & customer names when offline
+  if (/(who bought|who paid|where did i get|which customer|recent sale|কে কিনছে|কে কিনল|কে দিয়েছে|কে দিল|কোন গ্রাহক|আয় কোথা থেকে)/i.test(lowerQuery)) {
+    const recentSales = (currentState.transactions || [])
+      .filter((tx) => tx && (tx.type === 'sale' || tx.type === 'baki'))
+      .slice(0, 5);
+    if (recentSales.length > 0) {
+      const lines = recentSales.map((tx) => {
+        const cust = tx.customer && tx.customer !== 'Walk-in Customer'
+          ? tx.customer
+          : (lang === 'bn' ? 'নাম সংরক্ষণ করা হয়নি (নগদ ক্রেতা)' : 'No customer name saved (Walk-in)');
+        return `• ${tx.itemName || tx.description} — ${formatTaka(tx.amount)} (${cust})`;
+      });
+      return {
+        success: true,
+        isOfflineFallback: true,
+        provider: 'offline',
+        modelUsed: offlineLabel,
+        mode: 'answer',
+        reply: (lang === 'bn' ? 'সাম্প্রতিক বিক্রির তালিকা:\n' : 'Recent sales breakdown:\n') + lines.join('\n'),
+        proposedAction: null,
+      };
+    }
+  }
+
   const qaFallback = generateDeterministicQaAnswer(message, retrieved);
   return {
     success: true,
     isOfflineFallback: true,
     provider: 'offline',
-    modelUsed: '',
+    modelUsed: offlineLabel,
     mode: 'answer',
-    reply: `${qaFallback.answerBn ? qaFallback.answerBn + '\n\n' : ''}${qaFallback.answer}`,
+    reply: lang === 'bn' ? (qaFallback.answerBn || qaFallback.answer) : (qaFallback.answer || qaFallback.answerBn),
     proposedAction: null,
   };
 }

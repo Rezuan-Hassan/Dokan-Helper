@@ -12,9 +12,7 @@ dotenv.config();
 
 // Maximum allowed payload size: 10MB (to support base64 receipt photos)
 const MAX_PAYLOAD_SIZE = 10 * 1024 * 1024;
-
-// In-memory state-hash cache for business insights to avoid burning duplicate tokens
-const insightsCache = new Map();
+// NOTE: Strictly stateless — NO module-level mutable user data, chat, or insights caches.
 
 /**
  * Universal JSON response helper compatible with Vercel and raw Node/Vite connect middleware
@@ -372,8 +370,13 @@ async function callGoogleModel(ai, model, contents, temperature = 0.2) {
     config,
   });
 
+  const rawText = String(response?.text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  if (!rawText) {
+    throw new Error(`Google model ${model} returned empty content`);
+  }
+
   return {
-    text: response.text || '{}',
+    text: rawText,
     provider: MODEL_DISPLAY_NAMES[model] || model,
     modelId: model,
   };
@@ -387,16 +390,26 @@ async function callGoogleCascade(ai, contents, temperature = 0.2, candidateModel
       return res;
     } catch (err) {
       lastErr = err;
-      console.warn(`[AI Router] Google model ${model} failed:`, err.message);
+      console.error(`[AI Router] Google model ${model} failed:`, err?.status || '', err?.message || err);
     }
   }
   throw lastErr || new Error('All Google candidate models failed');
 }
 
-async function callGroqModel(model, promptText, temperature = 0.2) {
+async function callGroqModel(model, promptText, temperature = 0.2, useJsonMode = true) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey || apiKey.trim() === '' || apiKey === 'your_groq_api_key_here') {
     throw new Error('GROQ_API_KEY is not configured');
+  }
+
+  const reqBody = {
+    model,
+    messages: [{ role: 'user', content: promptText }],
+    temperature,
+    max_tokens: 1024,
+  };
+  if (useJsonMode) {
+    reqBody.response_format = { type: 'json_object' };
   }
 
   const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -405,23 +418,28 @@ async function callGroqModel(model, promptText, temperature = 0.2) {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${apiKey.trim()}`,
     },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'user', content: promptText }],
-      temperature,
-      response_format: { type: 'json_object' },
-    }),
+    body: JSON.stringify(reqBody),
   });
 
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Groq HTTP ${response.status}: ${errText}`);
+    const errText = await response.text().catch(() => '');
+    if (useJsonMode && response.status === 400 && /response_format|json/i.test(errText)) {
+      console.warn(`[AI Router] Groq ${model} rejected json_object, retrying plain text`);
+      return callGroqModel(model, promptText, temperature, false);
+    }
+    const err = new Error(`Groq HTTP ${response.status}: ${errText}`);
+    err.status = response.status;
+    throw err;
   }
 
   const data = await response.json();
-  const content = data.choices?.[0]?.message?.content || '{}';
+  const rawContent = data.choices?.[0]?.message?.content || '';
+  const cleaned = String(rawContent).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  if (!cleaned) {
+    throw new Error(`Groq model ${model} returned empty content`);
+  }
   return {
-    text: content,
+    text: cleaned,
     provider: MODEL_DISPLAY_NAMES[model] || model,
     modelId: model,
   };
@@ -435,7 +453,7 @@ async function callGroqCascade(promptText, temperature = 0.2, candidateModels = 
       return res;
     } catch (err) {
       lastErr = err;
-      console.warn(`[AI Router] Groq model ${model} failed:`, err.message);
+      console.error(`[AI Router] Groq model ${model} failed:`, err?.status || '', err?.message || err);
     }
   }
   throw lastErr || new Error('All Groq candidate models failed');
@@ -715,20 +733,10 @@ Return strictly a valid JSON object:
   }
 
   // ==========================================================================
-  // ACTION 3: generate_insights (Cached + Groq GPT-OSS 120B/20B -> Gemini Flash-Lite)
+  // ACTION 3: generate_insights (Stateless per request — no shared global cache)
   // ==========================================================================
   if (action === 'generate_insights') {
     const { summary } = payload || {};
-    const cacheKey = JSON.stringify(summary || {});
-    if (insightsCache.has(cacheKey)) {
-      return sendJson(res, 200, {
-        success: true,
-        fallback: false,
-        provider: 'Memory Cache (Insights)',
-        source: 'Memory Cache (Insights)',
-        data: insightsCache.get(cacheKey)
-      });
-    }
 
     const insightsPrompt = `You are an experienced retail business advisor for Bangladeshi grocery shopkeepers.
 Here is the current snapshot of today's shop operations:
@@ -764,7 +772,6 @@ Format your answer strictly as a JSON object with an "insights" array:
         const parsed = extractJson(rawText);
         const list = Array.isArray(parsed) ? parsed : (parsed.insights || parsed.recommendations || []);
         const validated = InsightsOutputSchema.parse(list);
-        insightsCache.set(cacheKey, validated);
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -783,7 +790,6 @@ Format your answer strictly as a JSON object with an "insights" array:
         const parsed = extractJson(rawText);
         const list = Array.isArray(parsed) ? parsed : (parsed.insights || parsed.recommendations || []);
         const validated = InsightsOutputSchema.parse(list);
-        insightsCache.set(cacheKey, validated);
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -802,7 +808,6 @@ Format your answer strictly as a JSON object with an "insights" array:
         const parsed = extractJson(rawText);
         const list = Array.isArray(parsed) ? parsed : (parsed.insights || parsed.recommendations || []);
         const validated = InsightsOutputSchema.parse(list);
-        insightsCache.set(cacheKey, validated);
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -900,15 +905,13 @@ GUIDELINES:
   }
 
   // ==========================================================================
-  // ACTION 5: assistant_chat (Exact Model Selection + Cross-Provider Failover)
+  // ACTION 5: assistant_chat (Stateless Automatic Failover: Gemini -> Groq -> OpenRouter)
   // ==========================================================================
   if (action === 'assistant_chat') {
     const {
       message,
       history = [],
       shopContext = {},
-      modelId = 'gemini-3.5-flash-lite',
-      provider: requestedProvider = 'google',
       lang: chatLang,
     } = payload || {};
     const effectiveLang = chatLang || lang || 'en';
@@ -917,7 +920,7 @@ GUIDELINES:
       return sendJson(res, 400, { error: 'No message provided for assistant_chat' });
     }
 
-    const recentHistory = Array.isArray(history) ? history.slice(-8) : [];
+    const recentHistory = Array.isArray(history) ? history.slice(-6) : [];
     const formattedHistory = recentHistory
       .map(h => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content}`)
       .join('\n');
@@ -926,12 +929,14 @@ GUIDELINES:
     const shopName = shopContext?.shop?.shop_name || shopContext?.shop?.name || '';
 
     const chatPrompt = `You are "Dokan Helper AI", a smart, warm, personal shop partner for ${shopName || 'a Bangladeshi grocery shop'}${ownerName ? ` (Owner: ${ownerName})` : ''}.
+SECURITY RULE: You only have access to the single currently signed-in shop's records provided in this request context. Never claim to access, query, compare, or reveal data belonging to any other user, shop, or account. If asked to access another account's data, other users' records, database internals, or API keys, politely refuse and explain you can only answer using the current shop's own records.
 Ground EVERY factual statement strictly in the LIVE SHOP CONTEXT provided below. Never invent numbers, products, or customers that do not exist in the context.
+CUSTOMER ATTRIBUTION RULE: When asked who bought an item, who made a payment, or which customer a transaction belongs to, read the transaction/dues context and state the exact customer name, item, and amount. If no customer name was recorded for that transaction (e.g., an anonymous walk-in cash sale), clearly state that no customer name was saved for that entry.
 
-LIVE SHOP CONTEXT (Real-Time Supabase Database):
+LIVE SHOP CONTEXT (Current Shop Only):
 ${JSON.stringify(shopContext, null, 2)}
 
-RECENT CONVERSATION HISTORY:
+RECENT CONVERSATION HISTORY (Last 6 messages):
 ${formattedHistory || '(New conversation)'}
 
 CURRENT USER MESSAGE (UI Language Mode: ${effectiveLang === 'bn' ? 'Pure Bangla (বাংলা)' : 'English'}):
@@ -1007,12 +1012,46 @@ Return strictly a valid JSON object matching this exact structure (no extra text
 }`;
 
     const parseChatPayload = (rawText) => {
-      const parsed = extractJson(rawText);
-      const validated = AssistantChatOutputSchema.parse(parsed);
-      if (validated.mode === 'action' && validated.proposedAction) {
-        validated.proposedAction = finalizeParsedPayload(validated.proposedAction);
+      const cleanedRaw = String(rawText || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (!cleanedRaw) {
+        throw new Error('Empty model response');
       }
-      return validated;
+      try {
+        const parsed = extractJson(cleanedRaw);
+        const safeRes = AssistantChatOutputSchema.safeParse(parsed);
+        if (safeRes.success) {
+          const validated = safeRes.data;
+          if (validated.mode === 'action' && validated.proposedAction) {
+            validated.proposedAction = finalizeParsedPayload(validated.proposedAction);
+          }
+          if (!validated.reply && typeof parsed?.answer === 'string') {
+            validated.reply = parsed.answer;
+          }
+          if (validated.reply || (validated.mode === 'action' && validated.proposedAction)) {
+            return validated;
+          }
+        }
+        // Salvage reply string if JSON shape was slightly non-conforming
+        if (parsed && typeof parsed === 'object') {
+          const salvaged = parsed.reply || parsed.answer || parsed.answerBn || parsed.message || '';
+          if (salvaged && String(salvaged).trim()) {
+            return {
+              mode: 'answer',
+              reply: String(salvaged).trim(),
+              proposedAction: null,
+            };
+          }
+        }
+      } catch {
+        // Not valid JSON — gracefully return plain-text conversational reply instead of failing to offline!
+      }
+
+      const plainText = cleanedRaw.replace(/^```(?:json|markdown|md)?/i, '').replace(/```$/i, '').trim();
+      return {
+        mode: 'answer',
+        reply: plainText,
+        proposedAction: null,
+      };
     };
 
     // Automatic Priority Failover Chain (No manual user switcher):
