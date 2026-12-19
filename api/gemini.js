@@ -337,56 +337,68 @@ const AssistantChatOutputSchema = z.object({
 // -------------------------------------------------------------
 
 const MODEL_DISPLAY_NAMES = {
-  'gemini-2.5-flash': 'Gemini 2.5 Flash',
-  'gemini-2.0-flash': 'Gemini 2.0 Flash',
-  'gemma-4-31b-it': 'Gemma 4 31B',
-  'gemma-4-26b-a4b-it': 'Gemma 4 26B MoE',
-  'llama-3.3-70b-versatile': 'Llama 3.3 70B',
+  'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite',
+  'gemini-3.1-flash-lite-preview': 'Gemini 3.1 Flash-Lite',
+  'gemini-3.5-flash': 'Gemini 3.5 Flash',
   'openai/gpt-oss-120b': 'GPT-OSS 120B',
   'openai/gpt-oss-20b': 'GPT-OSS 20B',
+  'nvidia/nemotron-3.5-super-vl:free': 'Nemotron 3.5 Super VL',
+  'openrouter/free': 'OpenRouter Free',
 };
 
 const DEFAULT_GOOGLE_MODELS = [
-  'gemini-2.5-flash',
-  'gemma-4-31b-it',
-  'gemma-4-26b-a4b-it',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-3.5-flash',
 ];
 
 const DEFAULT_GROQ_MODELS = [
-  'llama-3.3-70b-versatile',
   'openai/gpt-oss-120b',
   'openai/gpt-oss-20b',
 ];
 
-async function callGoogleModel(ai, model, contents, temperature = 0.2) {
+async function callGoogleModel(ai, model, contents, temperature = 0.2, systemInstruction = null, jsonMode = true) {
   const isGemma = model.startsWith('gemma-');
-  const config = isGemma
-    ? { temperature }
-    : { responseMimeType: 'application/json', temperature };
+  const config = {};
+  if (typeof temperature === 'number') config.temperature = temperature;
+  if (jsonMode && !isGemma) config.responseMimeType = 'application/json';
+  if (systemInstruction && !isGemma) config.systemInstruction = systemInstruction;
 
-  const response = await ai.models.generateContent({
-    model,
-    contents,
-    config,
-  });
-
-  const rawText = String(response?.text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  if (!rawText) {
-    throw new Error(`Google model ${model} returned empty content`);
+  // Normalize contents: wrap string/array parts safely and ensure last turn is role: 'user'
+  let normalizedContents = contents;
+  if (Array.isArray(contents) && contents.length > 0 && typeof contents[0] === 'string') {
+    normalizedContents = [{ role: 'user', parts: [{ text: contents.join('\n') }] }];
   }
 
-  return {
-    text: rawText,
-    provider: MODEL_DISPLAY_NAMES[model] || model,
-    modelId: model,
-  };
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: normalizedContents,
+      config: { ...config, abortSignal: controller.signal },
+    });
+
+    const rawText = String(response?.text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (!rawText) {
+      throw new Error(`Google model ${model} returned empty content`);
+    }
+
+    return {
+      text: rawText,
+      provider: MODEL_DISPLAY_NAMES[model] || model,
+      modelId: model,
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
-async function callGoogleCascade(ai, contents, temperature = 0.2, candidateModels = DEFAULT_GOOGLE_MODELS) {
+async function callGoogleCascade(ai, contents, temperature = 0.2, candidateModels = DEFAULT_GOOGLE_MODELS, systemInstruction = null, jsonMode = true) {
   let lastErr = null;
   for (const model of candidateModels) {
     try {
-      const res = await callGoogleModel(ai, model, contents, temperature);
+      const res = await callGoogleModel(ai, model, contents, temperature, systemInstruction, jsonMode);
       return res;
     } catch (err) {
       lastErr = err;
@@ -406,20 +418,28 @@ async function callGroqModel(model, promptText, temperature = 0.2, useJsonMode =
     model,
     messages: [{ role: 'user', content: promptText }],
     temperature,
-    max_tokens: 1024,
+    max_tokens: 1536,
   };
   if (useJsonMode) {
     reqBody.response_format = { type: 'json_object' };
   }
 
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey.trim()}`,
-    },
-    body: JSON.stringify(reqBody),
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 11000);
+  let response;
+  try {
+    response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey.trim()}`,
+      },
+      body: JSON.stringify(reqBody),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
@@ -1055,9 +1075,9 @@ Return strictly a valid JSON object matching this exact structure (no extra text
     };
 
     // Automatic Priority Failover Chain (No manual user switcher):
-    // 1. Primary: Google Gemini (gemini-2.5-flash)
-    // 2. Secondary: Groq (llama-3.3-70b-versatile) — SKIPPED automatically if request contains an image
-    // 3. Last Fallback: OpenRouter (Nemotron 3.5 Super VL / resolved :free model)
+    // 1. Primary: Google Gemini (gemini-3.5-flash-lite -> gemini-3.1-flash-lite-preview -> gemini-3.5-flash)
+    // 2. Secondary: Groq (openai/gpt-oss-120b -> openai/gpt-oss-20b) — SKIPPED automatically if request contains an image
+    // 3. Last Fallback: OpenRouter (nvidia/nemotron-3.5-super-vl:free -> openrouter/free)
     const hasImageAttachment = Boolean(
       payload?.image || payload?.base64Image || (Array.isArray(payload?.images) && payload.images.length > 0)
     );
@@ -1069,10 +1089,10 @@ Return strictly a valid JSON object matching this exact structure (no extra text
           ai,
           [chatPrompt],
           0.2,
-          ['gemini-2.5-flash', ...DEFAULT_GOOGLE_MODELS.filter((m) => m !== 'gemini-2.5-flash')]
+          DEFAULT_GOOGLE_MODELS
         );
         const validated = parseChatPayload(rawText);
-        const modelUsed = MODEL_DISPLAY_NAMES[usedId] || modelLabel || 'Gemini 2.5 Flash';
+        const modelUsed = MODEL_DISPLAY_NAMES[usedId] || modelLabel || 'Gemini 3.5 Flash-Lite';
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -1082,7 +1102,7 @@ Return strictly a valid JSON object matching this exact structure (no extra text
           data: validated,
         });
       } catch (googleErr) {
-        console.warn('[AI Router] Primary Gemini failed, failing over:', googleErr.message);
+        console.error('[AI Router] Tier 1 Gemini failed, failing over:', googleErr?.status || '', googleErr?.message || googleErr);
       }
     }
 
@@ -1095,7 +1115,7 @@ Return strictly a valid JSON object matching this exact structure (no extra text
           DEFAULT_GROQ_MODELS
         );
         const validated = parseChatPayload(rawText);
-        const modelUsed = MODEL_DISPLAY_NAMES[usedId] || modelLabel || 'Llama 3.3 70B';
+        const modelUsed = MODEL_DISPLAY_NAMES[usedId] || modelLabel || 'GPT-OSS 120B';
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -1105,26 +1125,26 @@ Return strictly a valid JSON object matching this exact structure (no extra text
           data: validated,
         });
       } catch (groqErr) {
-        console.warn('[AI Router] Secondary Groq failed, failing over to OpenRouter:', groqErr.message);
+        console.error('[AI Router] Tier 2 Groq failed, failing over to OpenRouter:', groqErr?.status || '', groqErr?.message || groqErr);
       }
     }
 
     // Tier 3: Last Fallback — OpenRouter
     if (hasOpenRouter) {
       try {
-        const catalog = await resolveOpenRouterModels();
         const { text: rawText, modelUsed: rawSlug } = await callOpenRouter({
           messages: [{ role: 'user', content: chatPrompt }],
-          modelCandidates: Array.from(
-            new Set([...catalog.nemotronChain, ...catalog.backendTextFreeChain])
-          ),
+          modelCandidates: ['nvidia/nemotron-3.5-super-vl:free', 'openrouter/free'],
           jsonMode: true,
           temperature: 0.2,
+          timeoutMs: 12000,
         });
         const validated = parseChatPayload(rawText);
-        const prettyOpenRouter = String(rawSlug || '').toLowerCase().includes('nemotron')
-          ? 'Nemotron 3.5 Super VL'
-          : (String(rawSlug || '').split('/').pop()?.replace(/:free$/i, '') || 'OpenRouter Free');
+        const prettyOpenRouter =
+          MODEL_DISPLAY_NAMES[rawSlug] ||
+          (String(rawSlug || '').toLowerCase().includes('nemotron')
+            ? 'Nemotron 3.5 Super VL'
+            : String(rawSlug || '').split('/').pop()?.replace(/:free$/i, '') || 'OpenRouter Free');
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -1134,7 +1154,7 @@ Return strictly a valid JSON object matching this exact structure (no extra text
           data: validated,
         });
       } catch (orErr) {
-        console.error('[AI Router] Tertiary OpenRouter failed for assistant_chat:', orErr.message);
+        console.error('[AI Router] Tier 3 OpenRouter failed for assistant_chat:', orErr?.status || '', orErr?.message || orErr);
       }
     }
 

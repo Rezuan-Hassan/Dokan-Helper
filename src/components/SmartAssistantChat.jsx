@@ -599,7 +599,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         return;
       }
 
-      const fallbackLabel = lang === 'bn' ? 'অফলাইন সারাংশ' : 'Offline Summary';
+      const fallbackLabel = lang === 'bn' ? 'অফলাইন সহায়ক' : 'Offline Assistant';
       const assistantMsg = {
         id: `msg-${Date.now()}-a`,
         role: 'assistant',
@@ -628,7 +628,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         id: `msg-${Date.now()}-err`,
         role: 'assistant',
         content: safeErrorText,
-        modelUsed: lang === 'bn' ? 'অফলাইন সারাংশ' : 'Offline Summary',
+        modelUsed: lang === 'bn' ? 'অফলাইন সহায়ক' : 'Offline Assistant',
         provider: 'offline',
         mode: 'answer',
         isError: true,

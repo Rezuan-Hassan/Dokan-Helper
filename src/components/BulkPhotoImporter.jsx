@@ -75,7 +75,7 @@ export default function BulkPhotoImporter({
   onApproveImport,
   isDemoMode = false,
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [step, setStep] = useState('upload'); // 'upload' | 'scanning' | 'review'
   const [scanMode, setScanMode] = useState(initialMode || 'auto');
   const [detectedMode, setDetectedMode] = useState('wholesale_memo');
@@ -122,6 +122,15 @@ export default function BulkPhotoImporter({
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setErrorMsg('Please select a valid image file (JPG, PNG, WebP).');
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setErrorMsg(
+        lang === 'bn'
+          ? 'খাতা স্ক্যান করতে ইন্টারনেট প্রয়োজন — অফলাইনে ভয়েস বা টাইপ করে এন্ট্রি দিন'
+          : 'Internet is required to scan photos — use voice or text entry while offline.'
+      );
       return;
     }
 

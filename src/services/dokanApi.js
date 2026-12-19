@@ -32,6 +32,10 @@ import {
   addDemoInventoryItem,
   importDemoBulkRows,
 } from './demoLedger';
+import {
+  generateSmartOfflineAnswer,
+  parseSmartOfflineCommand,
+} from '../utils/offlineAssistant';
 
 function isDemoUser(userId) {
   return !userId || userId === 'demo-bismillah-store';
@@ -702,9 +706,29 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
       }
     }
   } catch (err) {
-    console.warn('Server-side AI call failed, using local fallback parser:', err);
+    console.warn('Server-side AI call failed, using smart offline parser:', err);
   }
 
+  const offlineParsed = parseSmartOfflineCommand(rawInput, currentState);
+  if (offlineParsed && (offlineParsed.items?.length > 0 || offlineParsed.amount > 0)) {
+    const enrichedOffline = enrichCartWithInventoryPricing(offlineParsed, currentState);
+    return {
+      isOfflineFallback: true,
+      source: 'Offline Assistant',
+      rawPrompt: rawInput,
+      parsed: {
+        ...offlineParsed,
+        items: enrichedOffline.items,
+        amount: enrichedOffline.total_amount || offlineParsed.amount,
+        total_amount: enrichedOffline.total_amount || offlineParsed.amount,
+        paid_amount: enrichedOffline.paid_amount,
+        due_amount: enrichedOffline.due_amount,
+        paymentMethod: enrichedOffline.payment_method || offlineParsed.paymentMethod,
+        confidence: 88,
+        reasoning: offlineParsed.title,
+      },
+    };
+  }
   return parseLocalFallback(rawInput, currentState);
 }
 
@@ -2035,6 +2059,52 @@ export async function sendAssistantChat({
     // non-fatal for Demo Mode
   }
 
+  const offlineAnswer = () => {
+    const lower = normalizeBengaliNumerals(message.toLowerCase());
+    const looksLikeAction =
+      /\d/.test(lower) &&
+      !/(transact|transist|tranzact|history|list|hisab|ki ki|who bought|who paid|ke kinse|lav|labh|low stock|stock|বাকি কত|লেনদেন|কী কী)/i.test(lower) &&
+      /(bikri|bechlam|sold|sale|baki|due|khoroch|expense|bill|restock|kinlam|shodh|joma|বিক্রি|বাকি|খরচ|কিনলাম|শোধ|জমা|টাকা|taka|tk)/i.test(lower);
+
+    if (looksLikeAction) {
+      const p = parseSmartOfflineCommand(message, currentState);
+      const offlineLabel = lang === 'bn' ? 'অফলাইন সহায়ক' : 'Offline Assistant';
+      return {
+        success: true,
+        isOfflineFallback: true,
+        provider: 'offline',
+        modelUsed: offlineLabel,
+        mode: 'action',
+        reply:
+          lang === 'bn'
+            ? 'অফলাইনে হিসাবটি প্রস্তুত করা হয়েছে। সেভ করার আগে যাচাই ও নিশ্চিত করুন:'
+            : 'I parsed your entry offline. Please review and confirm before saving:',
+        proposedAction: {
+          ...p,
+          item_name: p.matchedItem || p.title,
+          payment_method: p.type === 'baki_add' ? 'Baki / Credit' : 'Cash',
+          customer_name: p.customerName,
+          note: p.title,
+        },
+      };
+    }
+
+    const smart = generateSmartOfflineAnswer(message, currentState, lang);
+    return {
+      success: true,
+      isOfflineFallback: true,
+      provider: 'offline',
+      modelUsed: smart.modelUsed,
+      mode: 'answer',
+      reply: smart.reply,
+      proposedAction: null,
+    };
+  };
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return offlineAnswer();
+  }
+
   try {
     const res = await fetchWithTimeout('/api/gemini', {
       method: 'POST',
@@ -2083,94 +2153,10 @@ export async function sendAssistantChat({
     if (err?.name === 'AbortError') {
       throw err;
     }
-    console.warn('assistant_chat request failed, using offline fallback:', err);
+    console.warn('assistant_chat request failed, using Smart Offline Assistant:', err);
   }
 
-  const offlineLabel = lang === 'bn' ? 'অফলাইন সারাংশ' : 'Offline Summary';
-
-  // Local security guard: refuse cross-account / API key / database requests even offline
-  const lowerQuery = normalizeBengaliNumerals(message.toLowerCase());
-  if (/(other user|other account|other shop|another shop|api key|service role|database password|অন্য দোকান|অন্য অ্যাকাউন্ট)/i.test(lowerQuery)) {
-    return {
-      success: true,
-      isOfflineFallback: true,
-      provider: 'offline',
-      modelUsed: offlineLabel,
-      mode: 'answer',
-      reply:
-        lang === 'bn'
-          ? 'দুঃখিত, আমি শুধুমাত্র বর্তমানে লগইন করা আপনার দোকানের হিসাব থেকেই উত্তর দিতে পারি। অন্য কোনো অ্যাকাউন্ট বা দোকানের তথ্য দেখানোর অনুমতি আমার নেই।'
-          : 'Sorry, I can only access and answer using the currently signed-in shop’s own records. I cannot view or reveal data from any other account or shop.',
-      proposedAction: null,
-    };
-  }
-
-  // Graceful offline fallback
-  const lower = lowerQuery;
-  const looksLikeAction = /\d/.test(lower) && /(bikri|bechlam|sold|sale|baki|due|khoroch|expense|bill|restock|kinlam|shodh|বিক্রি|বাকি|খরচ|কিনলাম|শোধ|টাকা|taka|tk)/i.test(lower);
-
-  if (looksLikeAction) {
-    const parsedRes = parseLocalFallback(message, currentState);
-    const p = parsedRes.parsed;
-    return {
-      success: true,
-      isOfflineFallback: true,
-      provider: 'offline',
-      modelUsed: offlineLabel,
-      mode: 'action',
-      reply:
-        lang === 'bn'
-          ? 'অফলাইনে হিসাবটি প্রস্তুত করা হয়েছে। সেভ করার আগে যাচাই ও নিশ্চিত করুন:'
-          : 'I parsed your entry offline. Please review and confirm before saving:',
-      proposedAction: {
-        type: p.type,
-        matchedItemId: p.matchedInventoryId,
-        item_name: p.matchedItem || p.title,
-        quantity: p.quantity,
-        unit: p.unit,
-        amount: p.amount,
-        payment_method: p.type === 'baki_add' ? 'Baki / Credit' : 'Cash',
-        matchedCustomerId: p.matchedCustomerId,
-        customer_name: p.customerName,
-        note: p.title,
-      },
-    };
-  }
-
-  // Support local lookup for recent sales & customer names when offline
-  if (/(who bought|who paid|where did i get|which customer|recent sale|কে কিনছে|কে কিনল|কে দিয়েছে|কে দিল|কোন গ্রাহক|আয় কোথা থেকে)/i.test(lowerQuery)) {
-    const recentSales = (currentState.transactions || [])
-      .filter((tx) => tx && (tx.type === 'sale' || tx.type === 'baki'))
-      .slice(0, 5);
-    if (recentSales.length > 0) {
-      const lines = recentSales.map((tx) => {
-        const cust = tx.customer && tx.customer !== 'Walk-in Customer'
-          ? tx.customer
-          : (lang === 'bn' ? 'নাম সংরক্ষণ করা হয়নি (নগদ ক্রেতা)' : 'No customer name saved (Walk-in)');
-        return `• ${tx.itemName || tx.description} — ${formatTaka(tx.amount)} (${cust})`;
-      });
-      return {
-        success: true,
-        isOfflineFallback: true,
-        provider: 'offline',
-        modelUsed: offlineLabel,
-        mode: 'answer',
-        reply: (lang === 'bn' ? 'সাম্প্রতিক বিক্রির তালিকা:\n' : 'Recent sales breakdown:\n') + lines.join('\n'),
-        proposedAction: null,
-      };
-    }
-  }
-
-  const qaFallback = generateDeterministicQaAnswer(message, retrieved);
-  return {
-    success: true,
-    isOfflineFallback: true,
-    provider: 'offline',
-    modelUsed: offlineLabel,
-    mode: 'answer',
-    reply: lang === 'bn' ? (qaFallback.answerBn || qaFallback.answer) : (qaFallback.answer || qaFallback.answerBn),
-    proposedAction: null,
-  };
+  return offlineAnswer();
 }
 
 // -------------------------------------------------------------
