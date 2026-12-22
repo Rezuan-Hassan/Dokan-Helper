@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Mic, MicOff, Sparkles, Send, Upload, Loader2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
-import { useVoiceInput } from '../hooks/useVoiceInput';
+import { useSmartVoice } from '../hooks/useSmartVoice';
 
 export default function CommandBar({
   onCommandSubmit,
@@ -58,10 +58,12 @@ export default function CommandBar({
 
   const {
     isListening,
+    isTranscribing,
     voiceError,
+    voiceNotice,
     toggleListening,
     stopListening,
-  } = useVoiceInput({
+  } = useSmartVoice({
     currentText: input,
     onTextChange: setInput,
     speechLang,
@@ -100,12 +102,21 @@ export default function CommandBar({
 
   return (
     <div className="bg-white rounded-2xl border border-[#E8EFEC] p-4 sm:p-5 shadow-glass space-y-3 animate-fade-in-up">
-      {/* Listening indicator only (no technical badges or duplicate language switch) */}
-      {isListening && (
+      {/* Listening / Transcribing indicator */}
+      {(isListening || isTranscribing) && (
         <div className="flex items-center">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-600">
-            <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-            <span>{t('voice.listening')}</span>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#054437]">
+            {isTranscribing ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#10B981]" />
+                <span>{lang === 'bn' ? 'লেখা হচ্ছে...' : 'Transcribing...'}</span>
+              </>
+            ) : (
+              <>
+                <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse" />
+                <span>{lang === 'bn' ? 'শুনছি... থামাতে ট্যাপ করুন' : 'Listening... tap to stop'}</span>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -136,19 +147,22 @@ export default function CommandBar({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
+            disabled={isTranscribing}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
               toggleListening(e);
             }}
             title={isListening ? t('voice.tapToStop') : t('commandBar.micStart')}
-            className={`px-3 py-3 rounded-xl border transition flex items-center justify-center gap-1.5 text-xs font-bold ${
+            className={`px-3 py-3 rounded-xl border transition flex items-center justify-center gap-1.5 text-xs font-bold disabled:opacity-60 ${
               isListening
-                ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-500 shadow-sm animate-pulse'
+                ? 'bg-[#10B981] hover:bg-[#059669] text-white border-[#10B981] shadow-sm animate-pulse'
                 : 'bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border-[#E2EBE7]'
             }`}
           >
-            {isListening ? (
+            {isTranscribing ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#10B981]" />
+            ) : isListening ? (
               <>
                 <MicOff className="w-4 h-4" />
                 <span className="sm:hidden md:inline">{t('voice.tapToStop')}</span>
@@ -194,6 +208,12 @@ export default function CommandBar({
           </button>
         </div>
       </form>
+
+      {voiceNotice && (
+        <div className="text-xs font-semibold text-[#054437] bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+          {voiceNotice}
+        </div>
+      )}
 
       {voiceError && (
         <div className="text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">

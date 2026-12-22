@@ -26,7 +26,7 @@ import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
 import { calculateTransactionTotals } from '../utils/calculations';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useShopProfile } from '../context/ShopProfileContext';
-import { useVoiceInput } from '../hooks/useVoiceInput';
+import { useSmartVoice } from '../hooks/useSmartVoice';
 import CartItemsEditor from './CartItemsEditor';
 import ShopHelperLogo from './ShopHelperLogo';
 
@@ -724,9 +724,11 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
 
   const {
     isListening,
+    isTranscribing,
     voiceError,
+    voiceNotice,
     toggleListening,
-  } = useVoiceInput({
+  } = useSmartVoice({
     currentText: input,
     onTextChange: setInput,
     speechLang: voiceLang,
@@ -962,15 +964,29 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
 
         {/* Bottom Composer */}
         <div className="p-3 sm:p-4 border-t border-slate-200/80 bg-white/90">
+          {voiceNotice && (
+            <div className="max-w-3xl mx-auto mb-2 text-xs font-semibold text-[#054437] bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+              {voiceNotice}
+            </div>
+          )}
           {voiceError && (
             <div className="max-w-3xl mx-auto mb-2 text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl">
               {voiceError}
             </div>
           )}
-          {isListening && (
-            <div className="max-w-3xl mx-auto mb-2 flex items-center gap-2 text-xs font-semibold text-rose-600 px-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-              <span>{t('voice.listening')}</span>
+          {(isListening || isTranscribing) && (
+            <div className="max-w-3xl mx-auto mb-2 flex items-center gap-2 text-xs font-semibold text-[#054437] px-1">
+              {isTranscribing ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#10B981]" />
+                  <span>{lang === 'bn' ? 'লেখা হচ্ছে...' : 'Transcribing...'}</span>
+                </>
+              ) : (
+                <>
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse" />
+                  <span>{lang === 'bn' ? 'শুনছি... থামাতে ট্যাপ করুন' : 'Listening... tap to stop'}</span>
+                </>
+              )}
             </div>
           )}
           <div className="max-w-3xl mx-auto rounded-2xl border border-slate-200 bg-white shadow-xs focus-within:border-[#10B981] transition p-2.5 space-y-2">
@@ -993,16 +1009,19 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={isTranscribing}
                   onClick={handleToggleVoice}
                   aria-label={isListening ? t('voice.tapToStop') : t('commandBar.micStart')}
                   title={isListening ? t('voice.tapToStop') : t('commandBar.micStart')}
-                  className={`p-2 rounded-xl transition flex items-center justify-center ${
+                  className={`p-2 rounded-xl transition flex items-center justify-center disabled:opacity-60 ${
                     isListening
-                      ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-sm animate-pulse'
+                      ? 'bg-[#10B981] hover:bg-[#059669] text-white shadow-sm animate-pulse'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
                   }`}
                 >
-                  {isListening ? (
+                  {isTranscribing ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#10B981]" />
+                  ) : isListening ? (
                     <Square className="w-4 h-4" fill="currentColor" />
                   ) : (
                     <Mic className="w-4 h-4" />

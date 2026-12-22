@@ -501,6 +501,71 @@ export default async function handler(req, res) {
     return sendJson(res, 400, { error: 'Invalid JSON payload' });
   }
 
+  // Fast-path lightweight audio transcription branch ({ mode: 'transcribe', audioBase64, mimeType, lang })
+  if (rawBody?.mode === 'transcribe') {
+    const geminiKey = process.env.GEMINI_API_KEY;
+    const hasGemini = !!(geminiKey && geminiKey.trim() !== '' && geminiKey !== 'your_gemini_api_key_here');
+    const rawAudio = rawBody?.audioBase64 || rawBody?.audio || '';
+    const mimeType = rawBody?.mimeType || 'audio/webm';
+    const audioLang = rawBody?.lang || rawBody?.language || 'bn';
+
+    if (!rawAudio) {
+      return sendJson(res, 400, { error: 'Missing audioBase64 data', transcript: '' });
+    }
+    if (!hasGemini) {
+      return sendJson(res, 200, {
+        success: false,
+        transcript: '',
+        modelUsed: '',
+        error: 'GEMINI_API_KEY is not configured for audio transcription.',
+      });
+    }
+
+    const cleanMime = String(mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+    const cleanBase64 = String(rawAudio).replace(/^data:[^;]+(?:;[^;]+)*;base64,/, '').trim();
+    const promptText = `Transcribe the spoken audio accurately for a Bangladeshi local shopkeeper (language hint: ${audioLang}). Preserve Bangla, Banglish, or English words and numbers naturally (e.g., '২ কেজি মিনিকেট চাল বিক্রি ৩০০ টাকা' or 'Rahim 500 taka baki'). If the audio contains only silence, background noise, or no clear human speech, return an empty string and nothing else. Return ONLY the plain transcribed text with no quotes, markdown, or explanation.`;
+
+    try {
+      const ai = new GoogleGenAI({ apiKey: geminiKey.trim() });
+      const contents = [
+        {
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType: cleanMime, data: cleanBase64 } },
+            { text: promptText },
+          ],
+        },
+      ];
+      const { text, provider: modelLabel, modelId: usedId } = await callGoogleCascade(
+        ai,
+        contents,
+        0.05,
+        ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite-preview'],
+        null,
+        false
+      );
+      const transcript = String(text || '')
+        .replace(/^["'`]+|["'`]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const modelUsed = MODEL_DISPLAY_NAMES[usedId] || modelLabel || 'Gemini 3.5 Flash-Lite';
+      return sendJson(res, 200, {
+        success: true,
+        transcript,
+        modelUsed,
+        provider: 'gemini',
+      });
+    } catch (err) {
+      console.error('[AI Router] mode=transcribe failed:', err?.status || '', err?.message || err);
+      return sendJson(res, 200, {
+        success: false,
+        transcript: '',
+        modelUsed: '',
+        error: err?.message || 'Audio transcription failed',
+      });
+    }
+  }
+
   // 3. Strict Zod Validation of Request Payload
   const parseResult = RequestEnvelopeSchema.safeParse(rawBody);
   if (!parseResult.success) {
@@ -1396,7 +1461,7 @@ Return strictly a valid JSON object:
         ai,
         contents,
         0.05,
-        ['gemini-3.5-flash-lite', 'gemma-4-31b-it']
+        ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite-preview']
       );
       const parsed = extractJson(rawText);
       const transcript = String(parsed?.transcript || '').trim();
