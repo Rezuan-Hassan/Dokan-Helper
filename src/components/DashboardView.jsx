@@ -417,26 +417,26 @@ export default function DashboardView({
         {/* Left/Center Main Column */}
         <div className="xl:col-span-8 space-y-5">
           {/* 4 KPI Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
             {kpiCards.map((kpi, idx) => {
               const Icon = kpi.icon;
               return (
                 <div
                   key={idx}
-                  className="bg-white rounded-2xl border border-[#E8EFEC] p-4 shadow-glass hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] transition-all duration-200 animate-fade-in-up"
+                  className="bg-white rounded-2xl border border-[#E8EFEC] p-3 sm:p-4 min-w-0 shadow-glass hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98] transition-all duration-200 animate-fade-in-up"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-500">{kpi.label}</span>
+                  <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+                    <span className="text-[11px] sm:text-xs font-semibold text-slate-500 truncate">{kpi.label}</span>
                     <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${kpi.circleBg}`}
+                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 ${kpi.circleBg}`}
                     >
-                      <Icon className="w-4 h-4" />
+                      <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </div>
                   </div>
-                  <div className="mt-2 text-xl font-extrabold text-slate-900 tracking-tight">
+                  <div className="mt-2 text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight tabular-nums truncate">
                     {kpi.value}
                   </div>
-                  <div className={`text-[11px] font-semibold mt-1 ${kpi.subColor}`}>
+                  <div className={`text-[10px] sm:text-[11px] font-semibold mt-1 truncate ${kpi.subColor}`}>
                     {kpi.sub}
                   </div>
                 </div>
@@ -817,7 +817,7 @@ export default function DashboardView({
 
           {/* Quick Add Product Grid */}
           {filteredProducts.length > 0 && (
-            <div className="grid grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-2 max-h-60 sm:max-h-44 overflow-y-auto pr-1">
                   {filteredProducts.map((item) => (
                 <button
                   key={item.id}
@@ -827,14 +827,14 @@ export default function DashboardView({
                 >
                   <ProductBadgeIcon name={item.name} category={item.category} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-800">
+                    <div className="text-xs font-bold text-slate-800 line-clamp-2 sm:truncate group-hover:text-emerald-800 leading-snug">
                       {tp(item)}
                     </div>
-                    <div className="flex items-center justify-between mt-1 text-[11px]">
-                      <span className="font-bold text-[#10B981]">
+                    <div className="flex items-center justify-between gap-1 mt-1 text-[11px]">
+                      <span className="font-bold text-[#10B981] tabular-nums">
                         {fc(item.sellingPrice || item.costPrice)}
                       </span>
-                      <span className="text-slate-400">
+                      <span className="text-slate-400 shrink-0 tabular-nums">
                         {fnum(item.stock)} {lu(item.unit)}
                       </span>
                     </div>

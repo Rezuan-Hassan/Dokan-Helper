@@ -11,7 +11,12 @@ function getSpeechRecognitionCtor() {
 
 function isMobileDevice() {
   if (typeof navigator === 'undefined') return false;
-  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  if (uaMobile) return true;
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(pointer: coarse)').matches && window.innerWidth < 768;
+  }
+  return false;
 }
 
 function pickBestAudioMimeType() {
@@ -22,6 +27,7 @@ function pickBestAudioMimeType() {
     'audio/webm;codecs=opus',
     'audio/webm',
     'audio/mp4',
+    'audio/ogg',
   ];
   for (const type of candidates) {
     try {
@@ -31,6 +37,14 @@ function pickBestAudioMimeType() {
     }
   }
   return '';
+}
+
+function formatRecordingTimer(sec = 0, isBn = false) {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = Math.floor(s / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  const raw = `${mm}:${ss}`;
+  return isBn ? raw.replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] || d) : raw;
 }
 
 function blobToBase64(blob) {
@@ -69,6 +83,7 @@ export function useSmartVoice({
   const { lang } = useLanguage();
   const [isListening, setIsListening] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState('');
   const [voiceNotice, setVoiceNotice] = useState('');
 
@@ -77,6 +92,7 @@ export function useSmartVoice({
   const mediaStreamRef = useRef(null);
   const audioChunksRef = useRef([]);
   const recordTimerRef = useRef(null);
+  const secIntervalRef = useRef(null);
   const speechStartTimeRef = useRef(0);
   const speechFinalRef = useRef('');
   const speechHadTranscriptRef = useRef(false);
@@ -113,6 +129,13 @@ export function useSmartVoice({
     if (recordTimerRef.current) {
       clearTimeout(recordTimerRef.current);
       recordTimerRef.current = null;
+    }
+    if (secIntervalRef.current) {
+      clearInterval(secIntervalRef.current);
+      secIntervalRef.current = null;
+    }
+    if (mountedRef.current) {
+      setRecordingSeconds(0);
     }
     if (mediaStreamRef.current) {
       try {
@@ -267,7 +290,7 @@ export function useSmartVoice({
         }
 
         const blob = new Blob(chunks, { type: mime });
-        if (blob.size < 400) {
+        if (blob.size < 200) {
           setVoiceError(
             isBn
               ? 'কিছু শোনা যায়নি — আবার একটু জোরে বলুন'
@@ -328,10 +351,17 @@ export function useSmartVoice({
         }
       };
 
-      recorder.start();
+      // Collect chunks every 250ms so short 1-2s commands never produce an empty 0-byte blob
+      recorder.start(250);
       if (mountedRef.current) {
         setIsListening(true);
+        setRecordingSeconds(0);
       }
+      secIntervalRef.current = setInterval(() => {
+        if (mountedRef.current) {
+          setRecordingSeconds((prev) => prev + 1);
+        }
+      }, 1000);
 
       // Auto-stop cleanly after 15 seconds max
       recordTimerRef.current = setTimeout(() => {
@@ -388,20 +418,21 @@ export function useSmartVoice({
       }
 
       const SpeechRec = getSpeechRecognitionCtor();
-      const useRecorder = !SpeechRec || getSavedVoiceMode() === 'recorder';
+      const mobile = isMobileDevice();
+      // On mobile, MediaRecorder -> Gemini 3.5 Flash-Lite is PRIMARY (bypasses stalled webkitSpeechRecognition)
+      const useRecorder = mobile || !SpeechRec || getSavedVoiceMode() === 'recorder';
 
       if (useRecorder) {
         startRecorderFallback();
         return;
       }
 
-      // Primary streaming Web Speech API path
+      // Primary streaming Web Speech API path (Desktop)
       baseTextRef.current = String(latestTextRef.current || '').trim();
       speechFinalRef.current = '';
       speechHadTranscriptRef.current = false;
       speechErroredRef.current = false;
       speechStartTimeRef.current = Date.now();
-      const mobile = isMobileDevice();
 
       try {
         const rec = new SpeechRec();
@@ -576,9 +607,15 @@ export function useSmartVoice({
     setVoiceNotice('');
   }, []);
 
+  const recordingLabel = isListening
+    ? `${formatRecordingTimer(recordingSeconds, isBn)} — ${isBn ? 'থামাতে ট্যাপ করুন' : 'Tap to stop'}`
+    : '';
+
   return {
     isListening,
     isTranscribing,
+    recordingSeconds,
+    recordingLabel,
     isSupported,
     voiceError,
     voiceNotice,

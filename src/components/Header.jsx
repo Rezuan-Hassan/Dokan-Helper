@@ -77,21 +77,27 @@ export default function Header({
   );
 
   return (
-    <header className="sticky top-0 z-30 bg-[#054437] text-white border-b border-white/10 px-4 lg:px-7 py-3 flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-30 bg-[#054437] text-white border-b border-white/10 px-2.5 sm:px-4 lg:px-7 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
       {/* Left: Mobile Menu + Greeting + Cloud Sync */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
         <button
           onClick={() => setIsMobileOpen(true)}
-          className="lg:hidden p-2 rounded-xl text-emerald-100 hover:text-white hover:bg-white/10 transition"
+          className="lg:hidden p-2 rounded-xl text-emerald-100 hover:text-white hover:bg-white/10 transition shrink-0"
           aria-label={t('header.openMenu')}
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-2.5 min-w-0">
-          <h1 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
+        <div className="flex items-center gap-2 min-w-0">
+          <h1 className="text-xs sm:text-base font-bold text-white tracking-tight truncate">
             {greetingText}
           </h1>
+          <span
+            className={`sm:hidden w-2 h-2 rounded-full shrink-0 ${
+              isSynced ? 'bg-emerald-400' : 'bg-amber-300'
+            } ${justSaved ? 'animate-saved-pulse' : ''}`}
+            aria-label={isSynced ? t('syncedWithCloud') : t('offlineCache')}
+          />
           <span
             className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition-all duration-200 ${
               isSynced

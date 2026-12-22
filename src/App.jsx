@@ -626,8 +626,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Content Container (generous bottom padding so floating helper never blocks Quick Sell tiles) */}
-        <main className="flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24 space-y-6 max-w-7xl w-full mx-auto">
+        {/* Content Container (generous mobile bottom clearance so floating helper never blocks Quick Sell tiles) */}
+        <main className="flex-1 p-3 pb-28 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24 space-y-5 sm:space-y-6 max-w-7xl w-full min-w-0 mx-auto overflow-x-hidden">
           {/* AI Command Bar (hidden on full-page Smart Assistant & Sell Product POS tabs) */}
           {currentTab !== 'ai-assistant' && currentTab !== 'sell' && (
             <section>
@@ -771,9 +771,10 @@ export default function App() {
         isDemoMode={isDemoMode}
       />
 
-      {/* Floating Bottom-Right AI Helper */}
+      {/* Floating Bottom-Right AI Helper (auto-hidden on Shop Helper page or when any modal is open) */}
       <FloatingAiHelper
         currentTab={currentTab}
+        isModalOpen={isHitlModalOpen || isBulkImporterOpen || Boolean(cashMemoTx) || showIosGuide}
         onOpenAssistant={() => handleTabChange('ai-assistant')}
       />
 

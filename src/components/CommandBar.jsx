@@ -59,6 +59,7 @@ export default function CommandBar({
   const {
     isListening,
     isTranscribing,
+    recordingLabel,
     voiceError,
     voiceNotice,
     toggleListening,
@@ -114,7 +115,7 @@ export default function CommandBar({
             ) : (
               <>
                 <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse" />
-                <span>{lang === 'bn' ? 'শুনছি... থামাতে ট্যাপ করুন' : 'Listening... tap to stop'}</span>
+                <span>{recordingLabel || (lang === 'bn' ? 'শুনছি... থামাতে ট্যাপ করুন' : 'Listening... tap to stop')}</span>
               </>
             )}
           </div>
@@ -247,16 +248,18 @@ export default function CommandBar({
             </button>
           </>
         )}
-        {presets.map((p, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => setInput(p.text)}
-            className="text-xs font-semibold bg-[#F4F7F6] hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-[#E2EBE7] hover:border-emerald-200 px-3.5 py-2 rounded-full min-h-[36px] whitespace-nowrap transition-all duration-150 active:scale-[0.97]"
-          >
-            + {p.label}
-          </button>
-        ))}
+        <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:flex-wrap sm:w-auto">
+          {presets.map((p, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => setInput(p.text)}
+              className="text-xs font-semibold bg-[#F4F7F6] hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-[#E2EBE7] hover:border-emerald-200 px-3.5 py-2 rounded-full min-h-[44px] sm:min-h-[36px] flex items-center justify-center whitespace-nowrap transition-all duration-150 active:scale-[0.97]"
+            >
+              + {p.label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -428,6 +428,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const [sessions, setSessions] = useState(() => readStoredSessions(storageKey, !isAuthedUser));
   const [activeSessionId, setActiveSessionId] = useState(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [shopLogoError, setShopLogoError] = useState(false);
 
   // Composer draft strictly scoped per account
@@ -725,6 +726,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const {
     isListening,
     isTranscribing,
+    recordingLabel,
     voiceError,
     voiceNotice,
     toggleListening,
@@ -744,8 +746,72 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   const greetingName = state?.shopInfo?.name || state?.shopInfo?.proprietor || 'Shopkeeper';
 
   return (
-    <div className="glass-panel rounded-3xl shadow-glass border border-slate-200/80 bg-white/90 overflow-hidden flex h-[calc(100vh-8.5rem)] min-h-[560px]">
-      {/* Left Collapsible Chat History Sidebar */}
+    <div className="relative glass-panel rounded-2xl md:rounded-3xl shadow-glass border border-slate-200/80 bg-white/90 overflow-hidden flex h-[calc(100dvh-5.75rem)] md:h-[calc(100vh-8.5rem)] min-h-[420px] md:min-h-[560px]">
+      {/* Mobile History Slide-Over Drawer Overlay (< md only) */}
+      {mobileHistoryOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            onClick={() => setMobileHistoryOpen(false)}
+          />
+          <aside className="relative z-10 w-72 max-w-[82vw] h-full bg-white shadow-2xl flex flex-col">
+            <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+              <span className="text-sm font-bold text-slate-900">
+                {lang === 'bn' ? 'আগের চ্যাট' : 'History'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileHistoryOpen(false)}
+                aria-label="Close history"
+                className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+              {sessions.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center px-4 text-slate-400">
+                  <MessageSquare className="w-6 h-6 mb-2 opacity-40" />
+                  <p className="text-xs font-medium">{t('assistant.noHistory')}</p>
+                </div>
+              ) : (
+                sessions.map((session) => {
+                  const isSelected = session.id === activeSessionId;
+                  return (
+                    <div
+                      key={session.id}
+                      onClick={() => {
+                        setActiveSessionId(session.id);
+                        setMobileHistoryOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs cursor-pointer transition ${
+                        isSelected
+                          ? 'bg-emerald-50 border border-emerald-200 text-[#054437] font-semibold'
+                          : 'text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <MessageSquare className="w-3.5 h-3.5 shrink-0 text-[#10B981]" />
+                        <span className="truncate">{session.title}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteSession(e, session.id)}
+                        title="Delete chat"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Left Collapsible Chat History Sidebar (Desktop >= md untouched) */}
       <aside
         className={`${
           isSidebarOpen ? 'w-64 border-r' : 'w-0 overflow-hidden border-r-0'
@@ -806,8 +872,16 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
       {/* Main Split-Pane Right Area */}
       <div className="flex-1 flex flex-col min-w-0 bg-white/60">
         {/* Top Bar: Clean Shop Helper Title + Single New Chat */}
-        <div className="px-4 sm:px-5 py-3 border-b border-slate-200/80 bg-white/80 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-slate-200/80 bg-white/80 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileHistoryOpen(true)}
+              aria-label="Open chat history"
+              className="md:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition shrink-0"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
             {!isSidebarOpen && (
               <button
                 type="button"
@@ -819,9 +893,9 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
               </button>
             )}
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
               <ShopHelperLogo size="md" />
-              <h2 className="text-sm font-extrabold text-slate-900 tracking-tight">
+              <h2 className="text-sm font-extrabold text-slate-900 tracking-tight truncate">
                 {lang === 'bn' ? 'দোকান হেল্পার' : 'Shop Helper'}
               </h2>
             </div>
@@ -830,10 +904,11 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
           <button
             type="button"
             onClick={handleNewChat}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold transition-all duration-150 active:scale-[0.97]"
+            className="flex items-center gap-1 px-2.5 sm:px-3.5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-xs font-bold shrink-0 whitespace-nowrap transition-all duration-150 active:scale-[0.97]"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>{t('assistant.newChat')}</span>
+            <span className="sm:hidden">{lang === 'bn' ? 'নতুন' : 'New'}</span>
+            <span className="hidden sm:inline">{t('assistant.newChat')}</span>
           </button>
         </div>
 
@@ -882,7 +957,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                     {!isUser && <ShopHelperLogo size="md" className="mt-0.5" />}
 
                     <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-3 ${
+                      className={`max-w-[85%] min-w-0 break-words rounded-2xl px-3.5 sm:px-4 py-2.5 sm:py-3 ${
                         isUser
                           ? 'bg-brand-500 text-white shadow-xs text-xs sm:text-[13px]'
                           : 'bg-white border border-slate-200/90 shadow-2xs w-full'
@@ -984,7 +1059,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
               ) : (
                 <>
                   <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse" />
-                  <span>{lang === 'bn' ? 'শুনছি... থামাতে ট্যাপ করুন' : 'Listening... tap to stop'}</span>
+                  <span>{recordingLabel || (lang === 'bn' ? 'শুনছি... থামাতে ট্যাপ করুন' : 'Listening... tap to stop')}</span>
                 </>
               )}
             </div>

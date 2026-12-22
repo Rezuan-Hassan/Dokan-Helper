@@ -2,15 +2,16 @@ import React from 'react';
 import { MessageCircle } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 
-export default function FloatingAiHelper({ currentTab, onOpenAssistant }) {
+export default function FloatingAiHelper({ currentTab, isModalOpen = false, onOpenAssistant }) {
   const { t, lang } = useLanguage();
 
-  if (currentTab === 'ai-assistant') return null;
+  // Always hide on Shop Helper page itself or while any modal is open (zero overlap)
+  if (currentTab === 'ai-assistant' || isModalOpen) return null;
 
   const shortLabel = lang === 'bn' ? 'সাহায্য?' : 'Ask Helper';
 
   return (
-    <div className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 print:hidden">
+    <div className="fixed bottom-5 right-4 sm:bottom-5 sm:right-5 z-40 print:hidden">
       <button
         type="button"
         onClick={onOpenAssistant}
