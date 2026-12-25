@@ -143,7 +143,7 @@ export function MarkdownMessage({ content = '' }) {
 
 // Inline HITL Action Confirmation Card inside Assistant Message
 export function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving, inventoryList = [], bakiList = [], transactions = [] }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [draft, setDraft] = useState(() => {
     const initialType = action?.type || 'sale';
     const rawItems = Array.isArray(action?.items) && action.items.length > 0
@@ -524,18 +524,6 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, isSending]);
-
-  // Cleanup speech recognition on unmount
-  useEffect(() => {
-    return () => {
-      isListeningRef.current = false;
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {}
-      }
-    };
-  }, []);
 
   const handleNewChat = () => {
     setActiveSessionId(null);
