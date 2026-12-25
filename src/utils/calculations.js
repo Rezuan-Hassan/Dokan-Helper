@@ -212,10 +212,11 @@ export function calculateSaleLineItem(rawItem = {}, inventory = [], actionType =
       : 0;
 
   return {
-    matchedItemId: inv?.id || rawItem.matchedItemId || rawItem.product_id || null,
-    product_id: inv?.id || rawItem.matchedItemId || rawItem.product_id || null,
-    item_name: inv?.name || itemName || 'Item',
-    name: inv?.name || itemName || 'Item',
+    matchedItemId: isNewProduct ? null : (inv?.id || rawItem.matchedItemId || rawItem.product_id || null),
+    product_id: isNewProduct ? null : (inv?.id || rawItem.matchedItemId || rawItem.product_id || null),
+    isNewProduct,
+    item_name: isNewProduct ? (itemName || 'Item') : (inv?.name || itemName || 'Item'),
+    name: isNewProduct ? (itemName || 'Item') : (inv?.name || itemName || 'Item'),
     name_en: rawItem.name_en || inv?.name_en || inv?.nameEn || '',
     name_bn: rawItem.name_bn || inv?.name_bn || inv?.nameBn || '',
     quantity: qty,
@@ -239,7 +240,9 @@ export function calculateSaleLineItem(rawItem = {}, inventory = [], actionType =
  */
 export function calculateTransactionTotals(rawAction = {}, inventory = []) {
   const actionType = String(rawAction?.type || 'sale').trim().toLowerCase();
-  const isRestock = actionType === 'restock';
+  const forceNewProduct =
+    rawAction?.inventoryMode === 'NEW_PRODUCT' || Boolean(rawAction?.isNewProduct);
+  const isRestock = actionType === 'restock' || forceNewProduct;
   const isExpense = actionType === 'expense';
 
   let rawItems = Array.isArray(rawAction?.items) ? [...rawAction.items] : [];
@@ -249,7 +252,8 @@ export function calculateTransactionTotals(rawAction = {}, inventory = []) {
   ) {
     rawItems = [
       {
-        matchedItemId: rawAction.matchedItemId || rawAction.matchedInventoryId || null,
+        matchedItemId: forceNewProduct ? null : (rawAction.matchedItemId || rawAction.matchedInventoryId || null),
+        isNewProduct: forceNewProduct,
         item_name: rawAction.item_name || rawAction.itemName || rawAction.matchedItem || 'Item',
         quantity: Number(rawAction.quantity) || 1,
         unit: rawAction.unit || 'pcs',
@@ -259,7 +263,13 @@ export function calculateTransactionTotals(rawAction = {}, inventory = []) {
     ];
   }
 
-  const items = rawItems.map((it) => calculateSaleLineItem(it, inventory, actionType));
+  const items = rawItems.map((it) =>
+    calculateSaleLineItem(
+      forceNewProduct ? { ...it, isNewProduct: true, matchedItemId: null, product_id: null } : it,
+      inventory,
+      isRestock ? 'restock' : actionType
+    )
+  );
   const subtotal = round2(items.reduce((sum, it) => sum + (Number(it.line_total) || 0), 0));
   const discount = Math.max(0, round2(rawAction?.discount || 0));
   const explicitTotal = round2(rawAction?.total_amount ?? rawAction?.amount ?? 0);

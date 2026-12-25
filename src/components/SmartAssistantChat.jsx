@@ -24,6 +24,7 @@ import {
 import { sendAssistantChat, formatTaka } from '../services/dokanApi';
 import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
 import { calculateTransactionTotals } from '../utils/calculations';
+import { detectInventoryIntent } from '../utils/inventoryIntent';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useShopProfile } from '../context/ShopProfileContext';
 import { useSmartVoice } from '../hooks/useSmartVoice';
@@ -142,14 +143,17 @@ export function MarkdownMessage({ content = '' }) {
 }
 
 // Inline HITL Action Confirmation Card inside Assistant Message
-export function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving, inventoryList = [], bakiList = [], transactions = [] }) {
+export function ActionConfirmationCard({ action, rawPrompt = '', status, onConfirm, onCancel, isSaving, inventoryList = [], bakiList = [], transactions = [] }) {
   const { t, lang } = useLanguage();
+  const detectedMode = detectInventoryIntent(rawPrompt) || action?.inventoryMode || (action?.isNewProduct ? 'NEW_PRODUCT' : null);
+  const isNewProductMode = detectedMode === 'NEW_PRODUCT';
   const [draft, setDraft] = useState(() => {
-    const initialType = action?.type || 'sale';
+    const initialType = detectedMode ? 'restock' : (action?.type || 'sale');
     const rawItems = Array.isArray(action?.items) && action.items.length > 0
       ? action.items
       : [{
-          matchedItemId: action?.matchedItemId || null,
+          matchedItemId: isNewProductMode ? null : (action?.matchedItemId || null),
+          isNewProduct: isNewProductMode,
           item_name: action?.item_name || '',
           quantity: action?.quantity ?? 1,
           unit: action?.unit || 'pcs',
@@ -162,6 +166,8 @@ export function ActionConfirmationCard({ action, status, onConfirm, onCancel, is
     const calculated = calculateTransactionTotals(
       {
         type: initialType,
+        inventoryMode: detectedMode,
+        isNewProduct: isNewProductMode,
         items: rawItems,
         total_amount: action?.total_amount ?? action?.amount ?? 0,
         paid_amount: action?.paid_amount ?? (initialType === 'baki_add' ? 0 : undefined),
@@ -183,10 +189,12 @@ export function ActionConfirmationCard({ action, status, onConfirm, onCancel, is
     );
 
     return {
-      type: action?.type || 'sale',
+      type: initialType,
+      inventoryMode: detectedMode,
+      isNewProduct: isNewProductMode,
       items: initialItems,
       item_name: action?.item_name || initialItems[0]?.item_name || '',
-      matchedItemId: action?.matchedItemId || initialItems[0]?.matchedItemId || null,
+      matchedItemId: isNewProductMode ? null : (action?.matchedItemId || initialItems[0]?.matchedItemId || null),
       quantity: action?.quantity ?? initialItems[0]?.quantity ?? '',
       unit: action?.unit || initialItems[0]?.unit || 'pcs',
       amount: totalAmt,
@@ -280,6 +288,23 @@ export function ActionConfirmationCard({ action, status, onConfirm, onCancel, is
               <option key={k} value={k}>{lbl}</option>
             ))}
           </select>
+          {draft.type === 'restock' && (
+            <span
+              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${
+                draft.isNewProduct
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-sky-50 text-sky-700 border-sky-200'
+              }`}
+            >
+              {draft.isNewProduct
+                ? lang === 'bn'
+                  ? 'নতুন পণ্য'
+                  : 'ADD PRODUCT'
+                : lang === 'bn'
+                ? 'রিস্টক'
+                : 'RESTOCK'}
+            </span>
+          )}
           <span className="text-xs font-bold text-slate-800">Action Preview</span>
         </div>
 
@@ -337,6 +362,7 @@ export function ActionConfirmationCard({ action, status, onConfirm, onCancel, is
         onLogPurchaseExpenseChange={(val) => setDraft(prev => ({ ...prev, logPurchaseExpense: val }))}
         disabled={isLocked}
         showItems={draft.type !== 'baki_payment' && draft.type !== 'expense'}
+        isNewProduct={Boolean(draft.isNewProduct)}
         customersList={bakiList}
         inventoryList={inventoryList}
       />
@@ -611,6 +637,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
         modelUsed: res.modelUsed || (res.isOfflineFallback ? fallbackLabel : ''),
         provider: res.provider || '',
         mode: res.mode,
+        rawPrompt: text,
         proposedAction: res.proposedAction || null,
         actionStatus: res.mode === 'action' && res.proposedAction ? 'pending' : null,
         createdAt: new Date().toISOString(),
@@ -666,6 +693,8 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
     try {
       await onExecuteAction({
         type: normalizedType,
+        inventoryMode: editedAction.inventoryMode || (editedAction.isNewProduct ? 'NEW_PRODUCT' : null),
+        isNewProduct: Boolean(editedAction.isNewProduct),
         title: summaryTitle,
         amount: totalAmt,
         total_amount: totalAmt,
@@ -992,6 +1021,7 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
                           {msg.mode === 'action' && msg.proposedAction && (
                             <ActionConfirmationCard
                               action={msg.proposedAction}
+                              rawPrompt={msg.rawPrompt || ''}
                               status={msg.actionStatus || 'pending'}
                               isSaving={savingMsgId === msg.id}
                               inventoryList={state?.inventory || []}

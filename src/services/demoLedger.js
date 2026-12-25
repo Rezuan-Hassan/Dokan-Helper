@@ -157,10 +157,12 @@ export function confirmDemoTransaction(txData, currentState) {
     });
     message = `Expense recorded: ${formatCurrency(totalAmount)}`;
   } else if (actionType === 'restock') {
+    const forceAllNew = txData.isNewProduct === true || txData.inventoryMode === 'NEW_PRODUCT';
     for (const line of items) {
-      const match = line.isNewProduct
-        ? null
-        : findInventoryMatch(line.item_name || '', line.matchedItemId || null, state.inventory);
+      const match =
+        forceAllNew || line.isNewProduct
+          ? null
+          : findInventoryMatch(line.item_name || '', line.matchedItemId || null, state.inventory);
       const lineQty = Math.max(0, Number(line.quantity) || 0);
       const lineUnit = (line.unit || match?.unit || 'pcs').trim();
       const baseQty = match ? convertToBaseUnit(lineQty, lineUnit, match.unit) : lineQty;

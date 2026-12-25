@@ -212,6 +212,7 @@ export default function FloatingAiHelper({
         modelUsed: res.modelUsed || (res.isOfflineFallback ? fallbackLabel : ''),
         provider: res.provider || '',
         mode: res.mode,
+        rawPrompt: text,
         proposedAction: res.proposedAction || null,
         actionStatus: res.mode === 'action' && res.proposedAction ? 'pending' : null,
         createdAt: new Date().toISOString(),
@@ -271,6 +272,8 @@ export default function FloatingAiHelper({
     try {
       await onExecuteAction({
         type: normalizedType,
+        inventoryMode: editedAction.inventoryMode || (editedAction.isNewProduct ? 'NEW_PRODUCT' : null),
+        isNewProduct: Boolean(editedAction.isNewProduct),
         title: summaryTitle,
         amount: totalAmt,
         total_amount: totalAmt,
@@ -439,6 +442,7 @@ export default function FloatingAiHelper({
                           {msg.mode === 'action' && msg.proposedAction && (
                             <ActionConfirmationCard
                               action={msg.proposedAction}
+                              rawPrompt={msg.rawPrompt || ''}
                               status={msg.actionStatus || 'pending'}
                               isSaving={savingMsgId === msg.id}
                               inventoryList={state?.inventory || []}

@@ -17,6 +17,7 @@ import {
   findInventoryMatch,
   calculateTransactionTotals,
 } from '../utils/calculations';
+import { detectInventoryIntent } from '../utils/inventoryIntent';
 import {
   hasBengaliLetters,
   hasLatinLetters,
@@ -618,27 +619,31 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
       const json = await res.json();
       if (json.success && !json.fallback && json.data) {
         const d = json.data;
+        const cmdInvMode = detectInventoryIntent(rawInput) || d.inventoryMode || (d.isNewProduct ? 'NEW_PRODUCT' : null);
+        const cmdForceNew = cmdInvMode === 'NEW_PRODUCT';
 
-        let finalItemId = d.matchedItemId || null;
+        let finalItemId = cmdForceNew ? null : (d.matchedItemId || null);
         let finalItemName = d.itemName || null;
         let finalUnit = d.unit || null;
 
-        if (finalItemId) {
-          const inv = currentState.inventory.find(i => i.id === finalItemId);
-          if (inv) {
-            finalItemName = inv.name;
-            if (!finalUnit) finalUnit = inv.unit;
-          } else {
-            finalItemId = null;
-          }
-        } else if (finalItemName) {
-          const invByName = currentState.inventory.find(
-            i => i.name.trim().toLowerCase() === finalItemName.trim().toLowerCase()
-          );
-          if (invByName) {
-            finalItemId = invByName.id;
-            finalItemName = invByName.name;
-            if (!finalUnit) finalUnit = invByName.unit;
+        if (!cmdForceNew) {
+          if (finalItemId) {
+            const inv = currentState.inventory.find(i => i.id === finalItemId);
+            if (inv) {
+              finalItemName = inv.name;
+              if (!finalUnit) finalUnit = inv.unit;
+            } else {
+              finalItemId = null;
+            }
+          } else if (finalItemName) {
+            const invByName = currentState.inventory.find(
+              i => i.name.trim().toLowerCase() === finalItemName.trim().toLowerCase()
+            );
+            if (invByName) {
+              finalItemId = invByName.id;
+              finalItemName = invByName.name;
+              if (!finalUnit) finalUnit = invByName.unit;
+            }
           }
         }
 
@@ -662,8 +667,16 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
           }
         }
 
-        const actionType = d.type || 'sale';
-        const enriched = enrichCartWithInventoryPricing({ ...d, type: actionType }, currentState);
+        const actionType = cmdInvMode ? 'restock' : (d.type || 'sale');
+        const enriched = enrichCartWithInventoryPricing(
+          {
+            ...d,
+            type: actionType,
+            inventoryMode: cmdInvMode,
+            isNewProduct: cmdForceNew,
+          },
+          currentState
+        );
         const amt = enriched.total_amount;
         const itemSummary = enriched.items.length > 1
           ? enriched.items.map(it => `${it.item_name} (${it.quantity} ${it.unit})`).join(', ')
@@ -675,7 +688,9 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
         } else if (actionType === 'baki_add') {
           title = `Baki (Due): ${itemSummary || 'Groceries'} - ${finalCustName || 'Customer'}`;
         } else if (actionType === 'restock') {
-          title = `Restock: ${itemSummary || 'Inventory Stock'}`;
+          title = cmdForceNew
+            ? `New Product: ${itemSummary || 'Inventory Item'}`
+            : `Restock: ${itemSummary || 'Inventory Stock'}`;
         } else if (actionType === 'sale') {
           title = `Sale: ${itemSummary || 'Retail Sale'}`;
         } else {
@@ -692,6 +707,8 @@ export async function parseVoiceOrTextCommand(rawInput, stateSnapshot) {
           rawPrompt: rawInput.trim(),
           parsed: {
             type: actionType,
+            inventoryMode: cmdInvMode,
+            isNewProduct: cmdForceNew,
             title,
             amount: amt,
             total_amount: amt,
@@ -1007,10 +1024,11 @@ export async function confirmTransaction(txData, currentState, userId) {
     if (txErr) throw txErr;
     message = `Expense recorded: ${formatTaka(totalAmount)}`;
 
-  // 3. Restock (Loops through items[], skips matching for isNewProduct=true, else strict whole-word match)
+  // 3. Restock (Loops through items[], HARD BYPASS matching for NEW_PRODUCT, else strict whole-word match)
   } else if (actionType === 'restock') {
+    const forceAllNew = txData.isNewProduct === true || txData.inventoryMode === 'NEW_PRODUCT';
     for (const line of items) {
-      const invObj = line.isNewProduct ? null : await resolveLineInventory(line);
+      const invObj = forceAllNew || line.isNewProduct ? null : await resolveLineInventory(line);
       const lineQty = Math.max(0, Number(line.quantity) || 0);
       const lineUnit = (line.unit || invObj?.unit || 'pcs').trim();
       const baseQty = invObj ? convertToBaseUnit(lineQty, lineUnit, invObj.unit) : lineQty;
@@ -2195,9 +2213,20 @@ export async function sendAssistantChat({
       if (json.success && !json.fallback && json.data) {
         let proposed = json.data.proposedAction || null;
         if (json.data.mode === 'action' && proposed) {
-          const enriched = enrichCartWithInventoryPricing(proposed, currentState);
+          const chatInvMode = detectInventoryIntent(message) || proposed.inventoryMode || (proposed.isNewProduct ? 'NEW_PRODUCT' : null);
+          const chatForceNew = chatInvMode === 'NEW_PRODUCT';
+          const effectiveProposed = chatInvMode
+            ? {
+                ...proposed,
+                type: 'restock',
+                inventoryMode: chatInvMode,
+                isNewProduct: chatForceNew,
+                matchedItemId: chatForceNew ? null : proposed.matchedItemId,
+              }
+            : proposed;
+          const enriched = enrichCartWithInventoryPricing(effectiveProposed, currentState);
           proposed = {
-            ...proposed,
+            ...effectiveProposed,
             items: enriched.items,
             total_amount: enriched.total_amount,
             amount: enriched.total_amount,

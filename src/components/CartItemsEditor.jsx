@@ -29,6 +29,7 @@ export default function CartItemsEditor({
   onLogPurchaseExpenseChange,
   disabled = false,
   showItems = true,
+  isNewProduct = false,
   inventoryList = [],
   customersList = [],
 }) {
@@ -84,7 +85,7 @@ export default function CartItemsEditor({
         }
       }
 
-      if (field === 'item_name' && inventoryList.length > 0) {
+      if (field === 'item_name' && inventoryList.length > 0 && !isNewProduct && !updated.isNewProduct) {
         const match = findInventoryMatch(String(val), null, inventoryList);
         updated.matchedItemId = match ? match.id : null;
         if (match && !isRestock && Number(updated.unit_price) === 0 && Number(match.sellingPrice) > 0) {

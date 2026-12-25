@@ -17,6 +17,7 @@ import {
 import { formatTaka, normalizeCustomerName } from '../services/dokanApi';
 import { calculateCustomerRisk, isValidBdPhone } from '../utils/bakiRisk';
 import { calculateTransactionTotals, findInventoryMatch } from '../utils/calculations';
+import { detectInventoryIntent } from '../utils/inventoryIntent';
 import { convertToBaseUnit } from '../utils/unitConverter';
 import { useLanguage } from '../i18n/LanguageContext';
 import CartItemsEditor from './CartItemsEditor';
@@ -58,7 +59,12 @@ export default function HitlConfirmationModal({
   useEffect(() => {
     if (parsedResult?.parsed) {
       const p = parsedResult.parsed;
-      const initialType = p.type === 'baki' ? 'baki_add' : (p.type || 'sale');
+      const detectedInvMode =
+        detectInventoryIntent(parsedResult?.rawPrompt) ||
+        p.inventoryMode ||
+        (p.isNewProduct ? 'NEW_PRODUCT' : null);
+      const forceNewProduct = detectedInvMode === 'NEW_PRODUCT';
+      const initialType = detectedInvMode ? 'restock' : (p.type === 'baki' ? 'baki_add' : (p.type || 'sale'));
       const isReceiptScan = Boolean(p.isReceiptScan);
       const rawItems = Array.isArray(p.items) && p.items.length > 0
         ? p.items
@@ -107,6 +113,8 @@ export default function HitlConfirmationModal({
         const calculated = calculateTransactionTotals(
           {
             type: initialType,
+            inventoryMode: detectedInvMode,
+            isNewProduct: forceNewProduct,
             items: rawItems,
             total_amount: p.total_amount ?? p.amount ?? 0,
             paid_amount: p.paid_amount ?? (initialType === 'baki_add' ? 0 : undefined),
@@ -140,6 +148,8 @@ export default function HitlConfirmationModal({
 
       setFormData({
         type: initialType,
+        inventoryMode: detectedInvMode,
+        isNewProduct: forceNewProduct,
         title: dynamicTitle,
         amount: totalAmt,
         total_amount: totalAmt,
@@ -447,6 +457,7 @@ export default function HitlConfirmationModal({
             logPurchaseExpense={formData.logPurchaseExpense}
             onLogPurchaseExpenseChange={(val) => handleChange('logPurchaseExpense', val)}
             showItems={formData.type !== 'baki_payment' && formData.type !== 'expense'}
+            isNewProduct={Boolean(formData.isNewProduct)}
             inventoryList={inventoryList}
             customersList={bakiList}
           />

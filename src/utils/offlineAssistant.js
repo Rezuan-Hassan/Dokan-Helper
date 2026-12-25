@@ -26,6 +26,7 @@ function fmtMoney(amount, useBn) {
 }
 
 import { getBDDateString, getBDDateOffset, getTxBDDateKey } from './bdDate';
+import { detectInventoryIntent } from './inventoryIntent';
 
 function getTodayKey() {
   return getBDDateString(new Date());
@@ -331,22 +332,19 @@ export function parseSmartOfflineCommand(rawText = '', state = {}) {
   const inventory = Array.isArray(state?.inventory) ? state.inventory : [];
   const customers = Array.isArray(state?.customersBaki) ? state.customersBaki : [];
 
-  // Distinguish "Add New Product to Inventory" (NO matching) vs explicit "Restock" (strict whole-word matching)
-  const isExplicitRestock = /(restock|রিস্টক|স্টক বাড়াও|স্টক বাড়াও|স্টক যোগ|add stock|stock add)/i.test(lower);
-  const isNewProductCmd =
-    !isExplicitRestock &&
-    /(add to inventory|add new product|new product|add product|নতুন পণ্য|ইনভেন্টরিতে অ্যাড|ইনভেন্টরিতে যোগ|ইনভেন্টরি তে অ্যাড)/i.test(
-      lower
-    );
+  // Deterministic keyword detector: NEW_PRODUCT always takes highest priority over RESTOCK
+  const inventoryMode = detectInventoryIntent(lower);
+  const isNewProductCmd = inventoryMode === 'NEW_PRODUCT';
+  const isExplicitRestock = inventoryMode === 'RESTOCK';
 
   // Extract type
   let type = 'sale';
-  if (/(joma|shodh|paid due|baki dilo|জমা|পরিশোধ|শোধ)/i.test(lower)) {
+  if (isNewProductCmd || isExplicitRestock || /(kinlam|স্টক|কিনলাম|মাল ক্রয়)/i.test(lower)) {
+    type = 'restock';
+  } else if (/(joma|shodh|paid due|baki dilo|জমা|পরিশোধ|শোধ)/i.test(lower)) {
     type = 'baki_payment';
   } else if (/(khoroch|expense|bill|vara|rent|biddut|খরচ|বিল|ভাড়া|বিদ্যুৎ)/i.test(lower)) {
     type = 'expense';
-  } else if (isNewProductCmd || isExplicitRestock || /(kinlam|স্টক|কিনলাম|মাল ক্রয়)/i.test(lower)) {
-    type = 'restock';
   } else if (/(baki|due|credit|বাকি)/i.test(lower)) {
     type = 'baki_add';
   }
@@ -415,6 +413,7 @@ export function parseSmartOfflineCommand(rawText = '', state = {}) {
 
   return {
     type,
+    inventoryMode: inventoryMode || null,
     isNewProduct: isNewProductCmd,
     title: rawText.trim(),
     matchedInventoryId: isNewProductCmd ? null : (matchedInv?.id || null),

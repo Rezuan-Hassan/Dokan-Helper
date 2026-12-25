@@ -310,8 +310,27 @@ const ShopQaOutputSchema = z.object({
   intent: z.string().optional().nullable().default('general')
 });
 
+// Deterministic keyword detector separating NEW_PRODUCT vs RESTOCK (kept standalone for Vercel serverless bundle)
+const NEW_PRODUCT_KEYWORDS = [
+  'add to inventory', 'add product', 'add new', 'new product', 'create product',
+  'ইনভেন্টরিতে অ্যাড', 'ইনভেন্টরিতে যোগ', 'পণ্য যোগ', 'প্রোডাক্ট যোগ', 'নতুন পণ্য', 'নতুন প্রোডাক্ট',
+];
+const RESTOCK_KEYWORDS = [
+  'restock', 're-stock', 'increase stock', 'add stock', 'update stock',
+  'রিস্টক', 'স্টক বাড়াও', 'স্টক বাড়াও', 'স্টক বাড়ান', 'স্টক বাড়ান', 'স্টক যোগ', 'স্টক আপডেট', 'মাল তুলেছি', 'মাল আনছি',
+];
+function detectInventoryIntent(rawText = '') {
+  const lower = String(rawText || '').trim().toLowerCase();
+  if (!lower) return null;
+  if (NEW_PRODUCT_KEYWORDS.some((kw) => lower.includes(kw))) return 'NEW_PRODUCT';
+  if (RESTOCK_KEYWORDS.some((kw) => lower.includes(kw))) return 'RESTOCK';
+  return null;
+}
+
 const ProposedActionSchema = z.object({
   type: z.string().optional().nullable().transform(normalizeActionType).default('sale'),
+  inventoryMode: z.enum(['NEW_PRODUCT', 'RESTOCK']).optional().nullable().default(null),
+  isNewProduct: z.boolean().optional().default(false),
   item_name: z.string().optional().nullable().default(null),
   matchedItemId: z.string().optional().nullable().default(null),
   quantity: toNumber(null).default(null),
@@ -328,8 +347,13 @@ const ProposedActionSchema = z.object({
   note: z.string().optional().nullable().default('')
 });
 
-function finalizeParsedPayload(d) {
+function finalizeParsedPayload(d, rawUserText = '') {
   if (!d) return d;
+  const detectedMode = detectInventoryIntent(rawUserText);
+  const effectiveInvMode = detectedMode || d.inventoryMode || (d.isNewProduct ? 'NEW_PRODUCT' : null);
+  const forceNewProduct = effectiveInvMode === 'NEW_PRODUCT';
+  const effectiveType = effectiveInvMode ? 'restock' : d.type;
+
   const firstItemName = d.item_name || d.itemName || null;
   let items = Array.isArray(d.items) ? d.items.filter(it => it && (it.item_name || it.matchedItemId)) : [];
   const rawAmt = Number(d.total_amount || d.amount || 0);
@@ -338,8 +362,11 @@ function finalizeParsedPayload(d) {
     const qty = Number(d.quantity) || 1;
     const lineTotal = rawAmt;
     items = [{
-      matchedItemId: d.matchedItemId || null,
+      matchedItemId: forceNewProduct ? null : (d.matchedItemId || null),
+      isNewProduct: forceNewProduct,
       item_name: firstItemName || 'Item',
+      name_en: '',
+      name_bn: '',
       quantity: qty,
       unit: d.unit || 'pcs',
       buy_price: 0,
@@ -349,15 +376,15 @@ function finalizeParsedPayload(d) {
     }];
   }
 
-  // Normalize line totals when buy_price is provided on restock
+  // Normalize line totals when buy_price is provided on restock & preserve NEW_PRODUCT flags
   items = items.map((it) => {
     const qty = Number(it.quantity) || 1;
-    const buyP = Number(it.buy_price ?? it.buyPrice ?? (d.type === 'restock' ? it.unit_price : 0)) || 0;
-    const sellP = Number(it.sell_price ?? it.sellPrice ?? (d.type === 'sale' ? it.unit_price : 0)) || 0;
+    const buyP = Number(it.buy_price ?? it.buyPrice ?? (effectiveType === 'restock' ? it.unit_price : 0)) || 0;
+    const sellP = Number(it.sell_price ?? it.sellPrice ?? (effectiveType === 'sale' ? it.unit_price : 0)) || 0;
     let unitP = Number(it.unit_price) || 0;
     let lineT = Number(it.line_total) || 0;
 
-    if (d.type === 'restock' && buyP > 0) {
+    if (effectiveType === 'restock' && buyP > 0) {
       unitP = buyP;
       if (lineT === 0) lineT = Math.round(qty * buyP);
     } else if (unitP > 0 && lineT === 0) {
@@ -366,9 +393,13 @@ function finalizeParsedPayload(d) {
       unitP = Math.round((lineT / qty) * 100) / 100;
     }
 
+    const itemIsNew = forceNewProduct || Boolean(it.isNewProduct);
     return {
-      matchedItemId: it.matchedItemId || null,
+      matchedItemId: itemIsNew ? null : (it.matchedItemId || null),
+      isNewProduct: itemIsNew,
       item_name: it.item_name || 'Item',
+      name_en: it.name_en || '',
+      name_bn: it.name_bn || '',
       quantity: qty,
       unit: it.unit || 'pcs',
       buy_price: buyP,
@@ -377,6 +408,15 @@ function finalizeParsedPayload(d) {
       line_total: lineT,
     };
   });
+
+  if (effectiveInvMode) {
+    d.type = 'restock';
+    d.inventoryMode = effectiveInvMode;
+    d.isNewProduct = forceNewProduct;
+    if (forceNewProduct) {
+      d.matchedItemId = null;
+    }
+  }
 
   const itemsSum = items.reduce((sum, it) => sum + (Number(it.line_total) || 0), 0);
   const totalAmount = itemsSum > 0 ? itemsSum : rawAmt;
@@ -714,9 +754,17 @@ export default async function handler(req, res) {
       return sendJson(res, 400, { error: 'No text provided for parse_command' });
     }
 
+    const cmdInventoryMode = detectInventoryIntent(text);
+    const cmdModeBanner =
+      cmdInventoryMode === 'NEW_PRODUCT'
+        ? `\n[MANDATORY OVERRIDE — NEW_PRODUCT MODE]:\nExtract every item name EXACTLY as written by the user. Do NOT match, replace, or map to any existing inventory product, even if the name is similar. Set "type": "restock", "inventoryMode": "NEW_PRODUCT", "isNewProduct": true, and "matchedItemId": null on every item.\n`
+        : cmdInventoryMode === 'RESTOCK'
+        ? `\n[MANDATORY OVERRIDE — RESTOCK MODE]:\nSet "type": "restock", "inventoryMode": "RESTOCK", and "isNewProduct": false. Match against [CURRENT INVENTORY CATALOG] strictly by whole-word product meaning (NEVER match "cha" inside "chal").\n`
+        : '';
+
     const commandPrompt = `Act as an intelligent retail bookkeeping assistant for a Bangladeshi grocery shop (Mudi Dokan).
 Analyze the shopkeeper's voice transcript or typed entry in Bangla, Banglish, or English:
-"${text}"
+"${text}"${cmdModeBanner}
 
 CURRENT LIVE STORE CONTEXT:
 [EXISTING BAKI / DEBTOR CUSTOMERS]:
@@ -797,7 +845,7 @@ Return strictly a valid JSON object matching this schema (no extra prose):
       try {
         const { text: rawText, provider, modelId: usedId } = await callGoogleCascade(ai, [commandPrompt], 0.1, DEFAULT_GOOGLE_MODELS);
         const rawJson = extractJson(rawText);
-        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
+        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson), text);
         const modelUsed = MODEL_DISPLAY_NAMES[usedId] || provider || 'Gemini 3.5 Flash-Lite';
         return sendJson(res, 200, {
           success: true,
@@ -817,7 +865,7 @@ Return strictly a valid JSON object matching this schema (no extra prose):
       try {
         const { text: rawText, provider, modelId: usedId } = await callGroqCascade(commandPrompt, 0.1, DEFAULT_GROQ_MODELS);
         const rawJson = extractJson(rawText);
-        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
+        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson), text);
         const modelUsed = MODEL_DISPLAY_NAMES[usedId] || provider || 'GPT-OSS 120B';
         return sendJson(res, 200, {
           success: true,
@@ -843,7 +891,7 @@ Return strictly a valid JSON object matching this schema (no extra prose):
           timeoutMs: 12000,
         });
         const rawJson = extractJson(rawText);
-        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
+        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson), text);
         const prettyOR = MODEL_DISPLAY_NAMES[rawSlug] || 'OpenRouter Free';
         return sendJson(res, 200, {
           success: true,
@@ -1204,7 +1252,15 @@ GUIDELINES:
     const yesterdayBD = shopContext?.dateAnchors?.yesterday || bdFmt(yestDt);
     const twoDaysAgoBD = shopContext?.dateAnchors?.twoDaysAgo || bdFmt(twoDaysDt);
 
-    const chatPrompt = `You are "Dokan Helper AI", a smart, warm, personal shop partner for ${shopName || 'a Bangladeshi grocery shop'}${ownerName ? ` (Owner: ${ownerName})` : ''}.
+    const chatInventoryMode = detectInventoryIntent(message);
+    const chatModeOverride =
+      chatInventoryMode === 'NEW_PRODUCT'
+        ? `\n[MANDATORY OVERRIDE — NEW_PRODUCT MODE]:\nThe user is adding BRAND-NEW product(s) to inventory. Extract every item name EXACTLY as written by the user. Do NOT match, replace, or map to any existing inventory product, even if the name is similar (e.g., "Ispahani Tea" MUST stay "Ispahani Tea", "Chinigura Chal" MUST stay "Chinigura Chal"). Set "mode": "action", "proposedAction.type": "restock", "proposedAction.inventoryMode": "NEW_PRODUCT", "proposedAction.isNewProduct": true, and "matchedItemId": null on EVERY item.\n`
+        : chatInventoryMode === 'RESTOCK'
+        ? `\n[MANDATORY OVERRIDE — RESTOCK MODE]:\nThe user is restocking existing inventory. Set "mode": "action", "proposedAction.type": "restock", "proposedAction.inventoryMode": "RESTOCK", and "proposedAction.isNewProduct": false. Match against shopContext.inventory strictly by exact/whole-word product meaning (NEVER match "cha" inside "chal").\n`
+        : '';
+
+    const chatPrompt = `You are "Dokan Helper AI", a smart, warm, personal shop partner for ${shopName || 'a Bangladeshi grocery shop'}${ownerName ? ` (Owner: ${ownerName})` : ''}.${chatModeOverride}
 SECURITY RULE: You only have access to the single currently signed-in shop's records provided in this request context. Never claim to access, query, compare, or reveal data belonging to any other user, shop, or account. If asked to access another account's data, other users' records, database internals, or API keys, politely refuse and explain you can only answer using the current shop's own records.
 Ground EVERY factual statement strictly in the LIVE SHOP CONTEXT provided below. Never invent numbers, products, or customers that do not exist in the context.
 CUSTOMER ATTRIBUTION RULE: When asked who bought an item, who made a payment, or which customer a transaction belongs to, read the transaction/dues context and state the exact customer name, item, and amount. If no customer name was recorded for that transaction (e.g., an anonymous walk-in cash sale), clearly state that no customer name was saved for that entry.
@@ -1304,7 +1360,7 @@ Return strictly a valid JSON object matching this exact structure (no extra text
         if (safeRes.success) {
           const validated = safeRes.data;
           if (validated.mode === 'action' && validated.proposedAction) {
-            validated.proposedAction = finalizeParsedPayload(validated.proposedAction);
+            validated.proposedAction = finalizeParsedPayload(validated.proposedAction, message);
           }
           if (!validated.reply && typeof parsed?.answer === 'string') {
             validated.reply = parsed.answer;
