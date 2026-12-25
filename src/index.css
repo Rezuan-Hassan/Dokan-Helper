@@ -12,6 +12,27 @@ body {
   color: #1E293B;
 }
 
+/* Hind Siliguri applied automatically whenever Bangla mode is active */
+html[lang="bn"],
+html[lang="bn"] body,
+.font-bangla,
+.font-bangla body,
+.font-bangla button,
+.font-bangla input,
+.font-bangla select,
+.font-bangla textarea,
+.font-bangla h1,
+.font-bangla h2,
+.font-bangla h3,
+.font-bangla h4,
+.font-bangla p,
+.font-bangla span,
+.font-bangla td,
+.font-bangla th,
+.font-bangla label {
+  font-family: 'Hind Siliguri', 'Noto Sans Bengali', sans-serif;
+}
+
 /* Crisp White Surface Primitives (Matched to Reference Theme) */
 .glass-panel {
   background: #FFFFFF;

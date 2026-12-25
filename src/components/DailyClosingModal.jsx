@@ -173,61 +173,39 @@ export default function DailyClosingModal({
   const shopName = td(profile?.shop_name || state?.shopInfo?.name || t('appName'));
   const dateDisplay = fd(`${selectedDate}T00:00:00`, { short: false });
 
+  // ALWAYS send WhatsApp Daily Closing report strictly in Bangla
   const buildReportText = () => {
-    if (lang === 'bn') {
-      return [
-        `📊 *${shopName}* — দিনশেষের হিসাব`,
-        `তারিখ: ${dateDisplay}`,
-        `----------------------------`,
-        `• মোট বিক্রি (${fn(summary.salesCount)}টি বিল): ${fc(summary.totalSales)}`,
-        `• নগদ বিক্রি: ${fc(summary.cashSales)}`,
-        `• নগদ বাকি আদায়: ${fc(summary.cashDueCollected)}`,
-        `• বিকাশ / নগদ মোবাইল: ${fc(summary.digitalPayments)}`,
-        `• নতুন বাকি দেওয়া হয়েছে: ${fc(summary.newDuesGiven)}`,
-        `• দোকান খরচ: ${fc(summary.shopExpenses)}`,
-        `----------------------------`,
-        `💰 *ক্যাশ বক্সে নগদ থাকার কথা:* ${fc(summary.expectedCash)}`,
-        `📈 *আনুমানিক নিট লাভ:* ${fc(summary.netProfit)}`,
-        validCounted
-          ? `🧾 হাতে গনা নগদ: ${fc(parsedCounted)} (${
-              cashDiff === 0
-                ? 'হিসাব মিলেছে ✓'
-                : cashDiff < 0
-                ? `${fc(Math.abs(cashDiff))} কম`
-                : `${fc(cashDiff)} বেশি`
-            })`
-          : null,
-        ``,
-        t('memo.poweredBy'),
-      ]
-        .filter((l) => l !== null)
-        .join('\n');
-    }
+    const toBnDigits = (v) =>
+      String(v ?? '').replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] || d);
+    const fmtBnTk = (v) =>
+      `৳${toBnDigits(Math.round(Number(v) || 0).toLocaleString('en-IN'))}`;
+    const bnShopName = profile?.shop_name || state?.shopInfo?.name || 'দোকান হেল্পার';
+    const bnDate = toBnDigits(selectedDate);
 
     return [
-      `📊 *${shopName}* — Daily Closing Report`,
-      `Date: ${dateDisplay}`,
+      `📊 *${bnShopName}* — দিনশেষের হিসাব`,
+      `তারিখ: ${bnDate}`,
       `----------------------------`,
-      `• Total Sales (${summary.salesCount} bills): ${fc(summary.totalSales)}`,
-      `• Cash from Sales: ${fc(summary.cashSales)}`,
-      `• Cash Due Collected: ${fc(summary.cashDueCollected)}`,
-      `• bKash / Nagad / Digital: ${fc(summary.digitalPayments)}`,
-      `• New Dues Given: ${fc(summary.newDuesGiven)}`,
-      `• Shop Expenses: ${fc(summary.shopExpenses)}`,
+      `• মোট বিক্রি (${toBnDigits(summary.salesCount)}টি বিল): ${fmtBnTk(summary.totalSales)}`,
+      `• নগদ বিক্রি: ${fmtBnTk(summary.cashSales)}`,
+      `• নগদ বাকি আদায়: ${fmtBnTk(summary.cashDueCollected)}`,
+      `• বিকাশ / নগদ মোবাইল: ${fmtBnTk(summary.digitalPayments)}`,
+      `• নতুন বাকি দেওয়া হয়েছে: ${fmtBnTk(summary.newDuesGiven)}`,
+      `• দোকান খরচ: ${fmtBnTk(summary.shopExpenses)}`,
       `----------------------------`,
-      `💰 *Expected Cash in Box:* ${fc(summary.expectedCash)}`,
-      `📈 *Estimated Net Profit:* ${fc(summary.netProfit)}`,
+      `💰 *ক্যাশ বক্সে নগদ থাকার কথা:* ${fmtBnTk(summary.expectedCash)}`,
+      `📈 *আনুমানিক নিট লাভ:* ${fmtBnTk(summary.netProfit)}`,
       validCounted
-        ? `🧾 Counted Cash: ${fc(parsedCounted)} (${
+        ? `🧾 হাতে গনা নগদ: ${fmtBnTk(parsedCounted)} (${
             cashDiff === 0
-              ? 'Matched ✓'
+              ? 'হিসাব মিলেছে ✓'
               : cashDiff < 0
-              ? `Short by ${fc(Math.abs(cashDiff))}`
-              : `Extra ${fc(cashDiff)}`
+              ? `${fmtBnTk(Math.abs(cashDiff))} কম`
+              : `${fmtBnTk(cashDiff)} বেশি`
           })`
         : null,
       ``,
-      t('memo.poweredBy'),
+      `দোকান হেল্পার`,
     ]
       .filter((l) => l !== null)
       .join('\n');

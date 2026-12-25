@@ -9,8 +9,8 @@ function normalizeLang(val) {
 }
 
 const LanguageContext = createContext({
-  lang: 'en',
-  isBn: false,
+  lang: 'bn',
+  isBn: true,
   setLang: () => {},
   toggleLang: () => {},
   t: (path) => path,
@@ -25,9 +25,10 @@ export function LanguageProvider({ children }) {
   const [lang, setLangState] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (!saved) return 'bn';
       return normalizeLang(saved);
     } catch {
-      return 'en';
+      return 'bn';
     }
   });
 
@@ -36,6 +37,11 @@ export function LanguageProvider({ children }) {
       localStorage.setItem(STORAGE_KEY, lang);
       localStorage.setItem(LEGACY_STORAGE_KEY, lang);
       document.documentElement.lang = lang;
+      const isBnMode = lang === 'bn';
+      document.documentElement.classList.toggle('font-bangla', isBnMode);
+      if (document.body) {
+        document.body.classList.toggle('font-bangla', isBnMode);
+      }
     } catch {
       // ignore storage errors
     }

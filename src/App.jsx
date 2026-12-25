@@ -504,6 +504,13 @@ export default function App() {
             : 'Stock reduced and cash sale recorded',
           'success'
         );
+      } else if (options?.priceChanged) {
+        showToast(
+          lang === 'bn'
+            ? 'স্টক ও দাম আপডেট হয়েছে'
+            : 'Stock and price updated',
+          'success'
+        );
       } else {
         showToast(t('toast.stockUpdated'));
       }

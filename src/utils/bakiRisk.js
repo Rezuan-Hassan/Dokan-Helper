@@ -225,22 +225,15 @@ export function buildBakiWhatsAppUrl(
   const toBnDigits = (v) =>
     String(v).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] || d);
 
-  let message;
-  if (lang === 'en') {
-    const paymentParts = [];
-    if (bkash) paymentParts.push(`bKash: ${bkash}`);
-    if (nagad) paymentParts.push(`Nagad: ${nagad}`);
-    const paymentLine = paymentParts.length > 0 ? ` You can pay via ${paymentParts.join(', ')}.` : '';
-    const contactLine = shopPhone ? ` Contact: ${shopPhone}.` : '';
-    message = `Assalamu Alaikum ${name}, this is ${shopName}. Your total outstanding due is ৳${totalDue.toLocaleString('en-IN')}. Please clear it at your convenience.${paymentLine}${contactLine} Thank you!`;
-  } else {
-    const paymentParts = [];
-    if (bkash) paymentParts.push(`বিকাশ: ${toBnDigits(bkash)}`);
-    if (nagad) paymentParts.push(`নগদ: ${toBnDigits(nagad)}`);
-    const paymentLine = paymentParts.length > 0 ? ` পেমেন্ট করতে পারেন (${paymentParts.join(', ')})।` : '';
-    const contactLine = shopPhone ? ` যোগাযোগ: ${toBnDigits(shopPhone)}।` : '';
-    message = `আসসালামু আলাইকুম ${name} ভাই, ${shopName} থেকে বলছি। আপনার মোট বাকি ৳${toBnDigits(totalDue.toLocaleString('en-IN'))} টাকা। সুবিধামতো পরিশোধ করে দিলে উপকৃত হবো।${paymentLine}${contactLine} ধন্যবাদ!`;
-  }
+  // ALWAYS generate Due Reminder WhatsApp message strictly in polite, neutral Bangla (no religious greeting)
+  const bnName = customer?.customerName || customer?.name || 'সম্মানিত গ্রাহক';
+  const bnShopName = isObj ? (shopOrProfile.shop_name || shopOrProfile.name || 'দোকান হেল্পার') : (shopOrProfile || 'দোকান হেল্পার');
+  const paymentParts = [];
+  if (bkash) paymentParts.push(`বিকাশ: ${toBnDigits(bkash)}`);
+  if (nagad) paymentParts.push(`নগদ: ${toBnDigits(nagad)}`);
+  const paymentLine = paymentParts.length > 0 ? ` পেমেন্ট করতে পারেন (${paymentParts.join(', ')})।` : '';
+  const contactLine = shopPhone ? ` যোগাযোগ: ${toBnDigits(shopPhone)}।` : '';
+  const message = `প্রিয় ${bnName}, ${bnShopName} থেকে বলছি। আপনার মোট বকেয়া ৳${toBnDigits(totalDue.toLocaleString('en-IN'))} টাকা। সুবিধামতো পরিশোধ করে দিলে কৃতজ্ঞ থাকবো।${paymentLine}${contactLine} ধন্যবাদ!`;
 
   return buildWhatsAppUrl(overridePhone || customer?.phone || '', message);
 }

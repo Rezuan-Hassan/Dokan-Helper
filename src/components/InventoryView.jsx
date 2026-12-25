@@ -29,10 +29,7 @@ export default function InventoryView({
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'in_stock' | 'low_stock' | 'out_of_stock'
   const [adjustModalItem, setAdjustModalItem] = useState(null);
   const [adjustQty, setAdjustQty] = useState(0);
-  const [recordPurchaseExpense, setRecordPurchaseExpense] = useState(true);
-  const [purchaseCostInput, setPurchaseCostInput] = useState('');
-  const [decreaseMode, setDecreaseMode] = useState('cash_sale'); // 'cash_sale' | 'damage' | 'correction'
-  const [damageNote, setDamageNote] = useState('');
+  const [adjustPrice, setAdjustPrice] = useState(0);
   const [isAdjustSaving, setIsAdjustSaving] = useState(false);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -91,41 +88,43 @@ export default function InventoryView({
 
   const openAdjustModal = (item) => {
     const startStock = Math.max(0, Number(item.stock) || 0);
+    const startPrice = Math.max(0, Number(item.sellingPrice ?? item.sell_price ?? 0) || 0);
     setAdjustModalItem(item);
     setAdjustQty(startStock);
-    setRecordPurchaseExpense(true);
-    setPurchaseCostInput('');
-    setDecreaseMode('cash_sale');
-    setDamageNote('');
+    setAdjustPrice(startPrice);
   };
 
   const handleAdjustQtyChange = (nextRaw) => {
     if (!adjustModalItem) return;
     const clamped = Math.max(0, parseSafeNum(nextRaw));
     setAdjustQty(clamped);
-    const prev = Math.max(0, Number(adjustModalItem.stock) || 0);
-    const diff = Math.round((clamped - prev + Number.EPSILON) * 1000) / 1000;
-    if (diff > 0) {
-      const estCost = Math.round((diff * (Number(adjustModalItem.costPrice) || 0) + Number.EPSILON) * 100) / 100;
-      setPurchaseCostInput(estCost > 0 ? String(estCost) : '');
-    }
+  };
+
+  const handleAdjustPriceChange = (nextRaw) => {
+    if (!adjustModalItem) return;
+    const clamped = Math.max(0, Math.round((parseSafeNum(nextRaw) + Number.EPSILON) * 100) / 100);
+    setAdjustPrice(clamped);
   };
 
   const handleStockSave = async (e) => {
     e.preventDefault();
     if (!adjustModalItem || isAdjustSaving) return;
     const targetStock = Math.max(0, parseSafeNum(adjustQty));
+    const targetPrice = Math.max(0, Math.round((parseSafeNum(adjustPrice) + Number.EPSILON) * 100) / 100);
     const prevStock = Math.max(0, Number(adjustModalItem.stock) || 0);
+    const prevPrice = Math.max(0, Number(adjustModalItem.sellingPrice ?? adjustModalItem.sell_price ?? 0) || 0);
     const delta = Math.round((targetStock - prevStock + Number.EPSILON) * 1000) / 1000;
 
     setIsAdjustSaving(true);
     try {
       await onUpdateStock(adjustModalItem, targetStock, {
         delta,
-        recordExpense: delta > 0 ? recordPurchaseExpense : false,
-        purchaseCost: delta > 0 ? Math.max(0, parseSafeNum(purchaseCostInput)) : 0,
-        decreaseMode: delta < 0 ? decreaseMode : 'correction',
-        note: damageNote,
+        newPrice: targetPrice,
+        priceChanged: Math.abs(targetPrice - prevPrice) > 0.001,
+        recordExpense: false,
+        purchaseCost: 0,
+        decreaseMode: 'correction',
+        note: '',
       });
       setAdjustModalItem(null);
     } finally {
@@ -388,54 +387,47 @@ export default function InventoryView({
         </div>
       </div>
 
-      {/* Smart Stock Adjustment Modal */}
+      {/* Clean 2-Control Product Adjust Modal (Stock + Unit Price) */}
       {adjustModalItem && (() => {
         const prevStock = Math.max(0, Number(adjustModalItem.stock) || 0);
+        const prevPrice = Math.max(0, Number(adjustModalItem.sellingPrice ?? adjustModalItem.sell_price ?? 0) || 0);
         const currentInputNum = Math.max(0, parseSafeNum(adjustQty));
+        const currentPriceNum = Math.max(0, parseSafeNum(adjustPrice));
         const delta = Math.round((currentInputNum - prevStock + Number.EPSILON) * 1000) / 1000;
+        const priceDiff = Math.round((currentPriceNum - prevPrice + Number.EPSILON) * 100) / 100;
         const unitLabel = lu(adjustModalItem.unit);
-        const estSaleTotal = Math.max(
-          0,
-          Math.round((Math.abs(delta) * (Number(adjustModalItem.sellingPrice) || 0) + Number.EPSILON) * 100) / 100
-        );
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-            <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-[#E8EFEC] space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-sm w-full shadow-2xl border border-[#E8EFEC] space-y-5">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h4 className="font-bold text-slate-900 text-base">
-                    {t('inventory.adjustTitle')}: {tp(adjustModalItem)}
+                <div className="min-w-0">
+                  <h4 className="font-bold text-slate-900 text-base truncate">
+                    {tp(adjustModalItem)}
                   </h4>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {lang === 'bn'
-                      ? `বর্তমান মজুদ: ${fq(prevStock, adjustModalItem.unit)}`
-                      : `Current Stock: ${fq(prevStock, adjustModalItem.unit)}`}
+                    {lang === 'bn' ? 'স্টক ও দাম পরিবর্তন করুন' : 'Adjust stock & unit price'}
                   </p>
                 </div>
-                {delta !== 0 && (
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
-                      delta > 0
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {delta > 0 ? `+${fnum(delta)}` : fnum(delta)} {unitLabel}
-                  </span>
-                )}
               </div>
 
               <form onSubmit={handleStockSave} className="space-y-4">
-                <div>
-                  <label className="text-xs font-bold text-slate-600 block mb-1.5">
-                    {t('inventory.newStockLabel', { unit: unitLabel })}
-                  </label>
+                {/* 1. Stock Adjustment */}
+                <div className="p-3.5 rounded-2xl bg-[#F4F7F6] border border-[#E2EBE7] space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700">
+                      {lang === 'bn' ? 'স্টক পরিবর্তন' : 'Stock Adjustment'}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {lang === 'bn' ? 'বর্তমান:' : 'Current:'} {fq(prevStock, adjustModalItem.unit)}
+                    </span>
+                  </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => handleAdjustQtyChange(Math.max(0, currentInputNum - 1))}
-                      className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                      aria-label="Decrease stock"
+                      className="p-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition"
                     >
                       <Minus className="w-4 h-4" />
                     </button>
@@ -445,173 +437,82 @@ export default function InventoryView({
                       step="any"
                       value={adjustQty}
                       onChange={(e) => handleAdjustQtyChange(e.target.value)}
-                      className="w-full px-3 py-2 text-center font-bold border border-slate-200 rounded-xl focus:border-[#10B981] focus:outline-none"
+                      className="w-full px-3 py-2 text-center font-extrabold text-sm bg-white border border-slate-200 rounded-xl focus:border-[#10B981] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => handleAdjustQtyChange(currentInputNum + 1)}
-                      className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                      aria-label="Increase stock"
+                      className="p-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
                   </div>
+                  {delta !== 0 && (
+                    <div className={`text-[11px] font-bold text-center ${delta > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {delta > 0 ? `+${fnum(delta)}` : fnum(delta)} {unitLabel}
+                    </div>
+                  )}
                 </div>
 
-                {/* Increase Stock (+delta): Restock Expense Sync */}
-                {delta > 0 && (
-                  <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
-                    <div className="flex items-center justify-between text-xs font-bold text-emerald-900">
-                      <span>
-                        {lang === 'bn'
-                          ? `স্টক বৃদ্ধি (+${fnum(delta)} ${unitLabel})`
-                          : `Restocking (+${fnum(delta)} ${unitLabel})`}
-                      </span>
-                    </div>
-
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={recordPurchaseExpense}
-                        onChange={(e) => setRecordPurchaseExpense(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 rounded border-emerald-300 text-[#10B981] focus:ring-[#10B981]"
-                      />
-                      <span className="text-xs font-semibold text-slate-700 leading-snug">
-                        {lang === 'bn'
-                          ? 'ক্যাশ থেকে খরচ হিসেবে যোগ করুন'
-                          : 'Record as Purchase Expense'}
-                      </span>
-                    </label>
-
-                    {recordPurchaseExpense && (
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                          {lang === 'bn' ? 'মোট কেনা দাম (৳)' : 'Purchase Cost (৳)'}
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={purchaseCostInput}
-                          onChange={(e) => setPurchaseCostInput(e.target.value)}
-                          placeholder={lang === 'bn' ? 'যেমন: ৫০০' : 'e.g. 500'}
-                          className="w-full px-3 py-2 text-xs font-bold bg-white border border-emerald-200 rounded-xl focus:border-[#10B981] focus:outline-none"
-                        />
-                        <p className="text-[10px] text-emerald-700 mt-1">
-                          {lang === 'bn'
-                            ? 'আজকের খরচ ও দিনশেষের ক্যাশ-বক্সে স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
-                            : 'Automatically updates Today’s Expenses and Daily Closing cash.'}
-                        </p>
-                      </div>
-                    )}
+                {/* 2. Unit Price Adjustment */}
+                <div className="p-3.5 rounded-2xl bg-[#F4F7F6] border border-[#E2EBE7] space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700">
+                      {lang === 'bn' ? 'দাম পরিবর্তন (৳)' : 'Unit Price (৳)'}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {lang === 'bn' ? 'বর্তমান:' : 'Current:'} {fc(prevPrice)}
+                    </span>
                   </div>
-                )}
-
-                {/* Decrease Stock (-delta): 3-Option Quick Choice */}
-                {delta < 0 && (
-                  <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
-                    <div className="text-xs font-bold text-amber-900">
-                      {lang === 'bn'
-                        ? `স্টক কমছে (-${fnum(Math.abs(delta))} ${unitLabel}) — কারণ নির্বাচন করুন:`
-                        : `Reducing Stock (-${fnum(Math.abs(delta))} ${unitLabel}) — Select reason:`}
-                    </div>
-
-                    <div className="space-y-2">
-                      {/* Option 1: Cash Sale (Recommended) */}
-                      <button
-                        type="button"
-                        onClick={() => setDecreaseMode('cash_sale')}
-                        className={`w-full text-left p-2.5 rounded-xl border transition flex items-start justify-between gap-2 ${
-                          decreaseMode === 'cash_sale'
-                            ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-400'
-                            : 'bg-white border-slate-200 hover:border-emerald-200'
-                        }`}
-                      >
-                        <div className="flex items-start gap-2">
-                          <Banknote className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
-                          <div>
-                            <div className="text-xs font-bold text-slate-800">
-                              {lang === 'bn'
-                                ? 'ক্যাশ বিক্রি (প্রস্তাবিত)'
-                                : 'Cash Sale (Recommended)'}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {lang === 'bn'
-                                ? `বিক্রয় হিসেবে ${fc(estSaleTotal)} যোগ হবে`
-                                : `Records ${fc(estSaleTotal)} cash sale`}
-                            </div>
-                          </div>
-                        </div>
-                        {decreaseMode === 'cash_sale' && (
-                          <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                        )}
-                      </button>
-
-                      {/* Option 2: Damage or Wastage */}
-                      <button
-                        type="button"
-                        onClick={() => setDecreaseMode('damage')}
-                        className={`w-full text-left p-2.5 rounded-xl border transition flex items-start justify-between gap-2 ${
-                          decreaseMode === 'damage'
-                            ? 'bg-rose-50 border-rose-300 ring-1 ring-rose-300'
-                            : 'bg-white border-slate-200 hover:border-rose-200'
-                        }`}
-                      >
-                        <div className="flex items-start gap-2">
-                          <AlertTriangle className="w-4 h-4 text-rose-500 mt-0.5 shrink-0" />
-                          <div>
-                            <div className="text-xs font-bold text-slate-800">
-                              {lang === 'bn' ? 'নষ্ট বা ক্ষতি' : 'Damage or Wastage'}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {lang === 'bn'
-                                ? 'বিক্রয় আয় ছাড়াই শুধু স্টক কমবে'
-                                : 'Reduces stock without adding sales revenue'}
-                            </div>
-                          </div>
-                        </div>
-                        {decreaseMode === 'damage' && (
-                          <Check className="w-4 h-4 text-rose-600 shrink-0" />
-                        )}
-                      </button>
-
-                      {/* Option 3: Count Correction */}
-                      <button
-                        type="button"
-                        onClick={() => setDecreaseMode('correction')}
-                        className={`w-full text-left p-2.5 rounded-xl border transition flex items-start justify-between gap-2 ${
-                          decreaseMode === 'correction'
-                            ? 'bg-slate-100 border-slate-400 ring-1 ring-slate-300'
-                            : 'bg-white border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div>
-                          <div className="text-xs font-bold text-slate-800">
-                            {lang === 'bn' ? 'ভুল সংশোধন' : 'Count Correction'}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {lang === 'bn'
-                              ? 'বিক্রি বা ক্যাশ পরিবর্তন না করে স্টক ঠিক করবে'
-                              : 'Only updates stock count'}
-                          </div>
-                        </div>
-                        {decreaseMode === 'correction' && (
-                          <Check className="w-4 h-4 text-slate-700 shrink-0" />
-                        )}
-                      </button>
-                    </div>
-
-                    {decreaseMode === 'damage' && (
-                      <input
-                        type="text"
-                        value={damageNote}
-                        onChange={(e) => setDamageNote(e.target.value)}
-                        placeholder={
-                          lang === 'bn' ? 'ক্ষতির নোট (ঐচ্ছিক)...' : 'Wastage note (optional)...'
-                        }
-                        className="w-full px-3 py-1.5 text-xs bg-white border border-rose-200 rounded-xl focus:outline-none focus:border-rose-400"
-                      />
-                    )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustPriceChange(Math.max(0, currentPriceNum - 1))}
+                      aria-label="Decrease price"
+                      className="p-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={adjustPrice}
+                      onChange={(e) => handleAdjustPriceChange(e.target.value)}
+                      className="w-full px-3 py-2 text-center font-extrabold text-sm text-[#054437] bg-white border border-slate-200 rounded-xl focus:border-[#10B981] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustPriceChange(currentPriceNum + 1)}
+                      aria-label="Increase price"
+                      className="p-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
                   </div>
-                )}
+                  <div className="flex items-center justify-center gap-1.5">
+                    {[-10, -5, 5, 10].map((step) => (
+                      <button
+                        key={step}
+                        type="button"
+                        onClick={() => handleAdjustPriceChange(Math.max(0, currentPriceNum + step))}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                          step < 0
+                            ? 'bg-white border-rose-200 text-rose-600 hover:bg-rose-50'
+                            : 'bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {step > 0 ? `+${fnum(step)}` : fnum(step)}
+                      </button>
+                    ))}
+                  </div>
+                  {priceDiff !== 0 && (
+                    <div className={`text-[11px] font-bold text-center ${priceDiff > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      {priceDiff > 0 ? `+${fc(priceDiff)}` : fc(priceDiff)}
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex justify-end gap-2 pt-1">
                   <button
@@ -625,13 +526,15 @@ export default function InventoryView({
                   <button
                     type="submit"
                     disabled={isAdjustSaving}
-                    className="px-4 py-2 bg-[#10B981] hover:bg-[#16B381] disabled:opacity-60 text-white rounded-xl text-xs font-bold"
+                    className="px-5 py-2 bg-[#10B981] hover:bg-[#059669] disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow-xs transition"
                   >
                     {isAdjustSaving
                       ? lang === 'bn'
                         ? 'সংরক্ষণ হচ্ছে...'
                         : 'Saving...'
-                      : t('inventory.updateStock')}
+                      : lang === 'bn'
+                      ? 'সংরক্ষণ করুন'
+                      : 'Save'}
                   </button>
                 </div>
               </form>

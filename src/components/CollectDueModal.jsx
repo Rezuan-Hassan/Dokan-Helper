@@ -93,39 +93,45 @@ export default function CollectDueModal({
     }
   };
 
+  // ALWAYS send WhatsApp due receipt strictly in Bangla
   const handleSendWhatsAppReceipt = (overridePhone = null) => {
     if (!receipt) return;
-    const shopName = td(profile?.shop_name || shopInfo?.name || t('appName'));
-    const custName = td(receipt.customerName || '');
-    const dateStr = fd(receipt.date, { includeTime: true });
-    const methodLabel = lpm(receipt.paymentMethod);
+    const toBnDigits = (v) =>
+      String(v ?? '').replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] || d);
+    const fmtBnTk = (v) =>
+      `৳${toBnDigits(Math.round(Number(v) || 0).toLocaleString('en-IN'))}`;
+    const bnShopName = profile?.shop_name || shopInfo?.name || 'দোকান হেল্পার';
+    const bnCustName = receipt.customerName || 'সম্মানিত গ্রাহক';
+    const bnDate = toBnDigits(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Dhaka',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }).format(receipt.date instanceof Date ? receipt.date : new Date(receipt.date || Date.now()))
+    );
+    const methodBn =
+      receipt.paymentMethod === 'bKash'
+        ? 'বিকাশ'
+        : receipt.paymentMethod === 'Nagad'
+        ? 'নগদ মোবাইল'
+        : 'নগদ';
 
-    const message =
-      lang === 'bn'
-        ? [
-            `🧾 *${shopName}* — বাকি আদায়ের রসিদ`,
-            `তারিখ: ${dateStr}`,
-            `গ্রাহক: ${custName}`,
-            `----------------------------`,
-            `আজকের জমা: ${fc(receipt.paidAmount)} (${methodLabel})`,
-            receipt.remainingDue > 0
-              ? `অবশিষ্ট বাকি: ${fc(receipt.remainingDue)}`
-              : `অবস্থা: বাকি সম্পূর্ণ পরিশোধিত ✅`,
-            ``,
-            `ধন্যবাদ!`,
-          ].join('\n')
-        : [
-            `🧾 *${shopName}* — Due Payment Receipt`,
-            `Date: ${dateStr}`,
-            `Customer: ${custName}`,
-            `----------------------------`,
-            `Paid Today: ${fc(receipt.paidAmount)} (${methodLabel})`,
-            receipt.remainingDue > 0
-              ? `Remaining Due: ${fc(receipt.remainingDue)}`
-              : `Status: Paid in Full ✅`,
-            ``,
-            `Thank you!`,
-          ].join('\n');
+    const message = [
+      `🧾 *${bnShopName}* — বাকি আদায়ের রসিদ`,
+      `তারিখ: ${bnDate}`,
+      `গ্রাহক: ${bnCustName}`,
+      `----------------------------`,
+      `আজকের জমা: ${fmtBnTk(receipt.paidAmount)} (${methodBn})`,
+      receipt.remainingDue > 0
+        ? `অবশিষ্ট বাকি: ${fmtBnTk(receipt.remainingDue)}`
+        : `অবস্থা: বাকি সম্পূর্ণ পরিশোধিত ✅`,
+      ``,
+      `ধন্যবাদ!`,
+    ].join('\n');
 
     const targetPhone =
       overridePhone !== null ? overridePhone : receipt.customerPhone || customer.phone || '';

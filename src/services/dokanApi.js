@@ -1098,13 +1098,12 @@ export async function confirmTransaction(txData, currentState, userId) {
       }
     }
 
-    // Handle customer credit when dueAmount > 0
+    // Handle customer credit when dueAmount > 0 (ALWAYS persist due, even for Walk-in Customer)
     let customerId = null;
-    const rawCustName = normalizeCustomerName(txData.customerName || txData.customer_name || '');
-    const isNamedCustomer = rawCustName && rawCustName.toLowerCase() !== 'walk-in customer';
+    const rawCustName = normalizeCustomerName(txData.customerName || txData.customer_name || '') || 'Walk-in Customer';
     const normalizedPhone = normalizeBdPhone(txData.customerPhone || txData.customer_phone || txData.phone || '');
 
-    if (dueAmount > 0 && isNamedCustomer) {
+    if (dueAmount > 0) {
       const existingCust = await resolveCustomer();
       if (existingCust) {
         customerId = existingCust.id;
@@ -1362,14 +1361,22 @@ export async function adjustInventoryStock(item, newStockCount, options = {}, us
   const safeNewStock = Math.max(0, Math.round((Number(newStockCount) + Number.EPSILON) * 1000) / 1000);
   const delta = Math.round((safeNewStock - prevStock + Number.EPSILON) * 1000) / 1000;
 
+  const updateFields = {
+    quantity: safeNewStock,
+    updated_at: nowIso,
+  };
+  const hasNewPrice =
+    options?.newPrice !== undefined &&
+    options?.newPrice !== null &&
+    Number.isFinite(Number(options.newPrice)) &&
+    Number(options.newPrice) >= 0;
+  if (hasNewPrice) {
+    updateFields.sell_price = Math.round((Number(options.newPrice) + Number.EPSILON) * 100) / 100;
+  }
+
   const { error: invErr } = await supabase
     .from('inventory')
-    .update(
-      sanitizePayload('inventory', {
-        quantity: safeNewStock,
-        updated_at: nowIso,
-      })
-    )
+    .update(sanitizePayload('inventory', updateFields))
     .eq('id', item.id)
     .eq('user_id', userId);
   if (invErr) throw invErr;

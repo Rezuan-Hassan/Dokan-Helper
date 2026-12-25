@@ -226,11 +226,10 @@ export function confirmDemoTransaction(txData, currentState) {
     }
 
     let customerId = null;
-    const rawCustName = normName(txData.customerName || txData.customer_name || '');
-    const isNamed = rawCustName && rawCustName.toLowerCase() !== 'walk-in customer';
+    const rawCustName = normName(txData.customerName || txData.customer_name || '') || 'Walk-in Customer';
     const normalizedPhone = normalizeBdPhone(txData.customerPhone || txData.customer_phone || txData.phone || '');
 
-    if (dueAmount > 0 && isNamed) {
+    if (dueAmount > 0) {
       const idx = findCustIdx(rawCustName, txData.address || '');
       if (idx >= 0) {
         const existing = { ...state.customersBaki[idx] };
@@ -370,6 +369,16 @@ export function adjustDemoInventoryStock(item, newStockCount, options = {}, curr
   const delta = Math.round((safeNewStock - prevStock + Number.EPSILON) * 1000) / 1000;
 
   target.stock = safeNewStock;
+  if (
+    options?.newPrice !== undefined &&
+    options?.newPrice !== null &&
+    Number.isFinite(Number(options.newPrice)) &&
+    Number(options.newPrice) >= 0
+  ) {
+    const safePrice = round2(Number(options.newPrice));
+    target.sellingPrice = safePrice;
+    target.sell_price = safePrice;
+  }
   state.inventory[idx] = target;
 
   const itemUnit = target.unit || 'pcs';

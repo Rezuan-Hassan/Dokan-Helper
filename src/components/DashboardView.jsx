@@ -357,35 +357,26 @@ export default function DashboardView({
           <button
             type="button"
             onClick={() => {
-              const shopName = td(profile?.shop_name || state?.shopInfo?.name || t('appName'));
-              const todayBd = getBDDateString(new Date());
-              const todayDisplay = lang === 'bn' ? fn(todayBd) : todayBd;
+              const toBnDigits = (v) =>
+                String(v ?? '').replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] || d);
+              const fmtBnTk = (v) =>
+                `৳${toBnDigits(Math.round(Number(v) || 0).toLocaleString('en-IN'))}`;
+              const shopName = profile?.shop_name || state?.shopInfo?.name || 'দোকান হেল্পার';
+              const todayBd = toBnDigits(getBDDateString(new Date()));
               const lowList = inventoryAlerts
                 .slice(0, 5)
-                .map((it) => `• ${tp(it)} (${fq(it.stock, it.unit)})`)
+                .map((it) => `• ${it.name_bn || it.nameBn || it.name} (${toBnDigits(it.stock)} ${it.unit || ''})`)
                 .join('\n');
-              const msg =
-                lang === 'bn'
-                  ? [
-                      `📊 *${shopName}* — আজকের সারসংক্ষেপ (${todayDisplay})`,
-                      `• মোট বিক্রি: ${fc(todaySales)}`,
-                      `• মোট খরচ: ${fc(todayExpenses)}`,
-                      `• নিট লাভ: ${fc(todayNetProfit)}`,
-                      `• মোট বাকি: ${fc(totalBaki)}`,
-                      lowList ? `\n⚠️ কম স্টক:\n${lowList}` : '',
-                    ]
-                      .filter(Boolean)
-                      .join('\n')
-                  : [
-                      `📊 *${shopName}* — Daily Summary (${todayDisplay})`,
-                      `• Today's Sales: ${fc(todaySales)}`,
-                      `• Today's Expenses: ${fc(todayExpenses)}`,
-                      `• Net Profit: ${fc(todayNetProfit)}`,
-                      `• Total Dues: ${fc(totalBaki)}`,
-                      lowList ? `\n⚠️ Low Stock:\n${lowList}` : '',
-                    ]
-                      .filter(Boolean)
-                      .join('\n');
+              const msg = [
+                `📊 *${shopName}* — আজকের সারসংক্ষেপ (${todayBd})`,
+                `• মোট বিক্রি: ${fmtBnTk(todaySales)}`,
+                `• মোট খরচ: ${fmtBnTk(todayExpenses)}`,
+                `• নিট লাভ: ${fmtBnTk(todayNetProfit)}`,
+                `• মোট বাকি: ${fmtBnTk(totalBaki)}`,
+                lowList ? `\n⚠️ কম স্টক:\n${lowList}` : '',
+              ]
+                .filter(Boolean)
+                .join('\n');
 
               const target = resolveShopWhatsApp(profile, state?.shopInfo);
               if (!normalizeBDPhone(target)) {
