@@ -53,11 +53,13 @@ export default function HitlConfirmationModal({
     category: 'General'
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPaidManuallyEdited, setIsPaidManuallyEdited] = useState(false);
 
   useEffect(() => {
     if (parsedResult?.parsed) {
       const p = parsedResult.parsed;
       const initialType = p.type === 'baki' ? 'baki_add' : (p.type || 'sale');
+      const isReceiptScan = Boolean(p.isReceiptScan);
       const rawItems = Array.isArray(p.items) && p.items.length > 0
         ? p.items
         : [{
@@ -71,21 +73,54 @@ export default function HitlConfirmationModal({
             line_total: Number(p.total_amount ?? p.amount ?? 0),
           }];
 
-      const calculated = calculateTransactionTotals(
-        {
-          type: initialType,
-          items: rawItems,
-          total_amount: p.total_amount ?? p.amount ?? 0,
-          paid_amount: p.paid_amount ?? (initialType === 'baki_add' ? 0 : undefined),
-          due_amount: p.due_amount ?? 0,
-          payment_method: p.paymentMethod || (initialType === 'baki_add' ? 'Baki' : 'Cash'),
-        },
-        inventoryList
-      );
-      const initialItems = calculated.items;
-      const totalAmt = calculated.total_amount;
-      const paidAmt = calculated.paid_amount;
-      const dueAmt = calculated.due_amount;
+      let initialItems;
+      let totalAmt;
+      let paidAmt;
+      let dueAmt;
+
+      if (isReceiptScan) {
+        // Preserve EXACT scanned OCR values — never force-match unrelated inventory items or overwrite partial paid_amount
+        initialItems = rawItems.map((it) => {
+          const qty = Number(it.quantity) || 1;
+          const unitPrice = Number(it.unit_price ?? it.unitPrice) || 0;
+          const lineTotal = Math.round((qty * unitPrice) * 100) / 100 || Number(it.line_total ?? it.total) || 0;
+          return {
+            matchedItemId: null,
+            item_name: String(it.item_name || it.name || '').trim(),
+            quantity: qty,
+            unit: it.unit || 'pcs',
+            buy_price: 0,
+            sell_price: unitPrice,
+            unit_price: unitPrice,
+            line_total: lineTotal,
+          };
+        });
+        const sumLines = Math.round(initialItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0) * 100) / 100;
+        totalAmt = sumLines > 0 ? sumLines : (Number(p.total_amount ?? p.amount) || 0);
+        const hasExplicitPaid = p.paid_amount !== undefined && p.paid_amount !== null;
+        paidAmt = hasExplicitPaid
+          ? Math.max(0, Math.min(totalAmt, Number(p.paid_amount) || 0))
+          : (initialType === 'baki_add' ? 0 : totalAmt);
+        dueAmt = Math.max(0, Math.round((totalAmt - paidAmt) * 100) / 100);
+        setIsPaidManuallyEdited(dueAmt > 0 && paidAmt > 0);
+      } else {
+        const calculated = calculateTransactionTotals(
+          {
+            type: initialType,
+            items: rawItems,
+            total_amount: p.total_amount ?? p.amount ?? 0,
+            paid_amount: p.paid_amount ?? (initialType === 'baki_add' ? 0 : undefined),
+            due_amount: p.due_amount ?? 0,
+            payment_method: p.paymentMethod || (initialType === 'baki_add' ? 'Baki' : 'Cash'),
+          },
+          inventoryList
+        );
+        initialItems = calculated.items;
+        totalAmt = calculated.total_amount;
+        paidAmt = calculated.paid_amount;
+        dueAmt = calculated.due_amount;
+        setIsPaidManuallyEdited(dueAmt > 0 && paidAmt > 0);
+      }
 
       const custNameVal = normalizeCustomerName(
         p.customerName || (initialType === 'expense' ? 'Operating Expense' : 'Walk-in Customer')
@@ -96,9 +131,16 @@ export default function HitlConfirmationModal({
           (custNameVal && c.customerName && normalizeCustomerName(c.customerName).toLowerCase() === custNameVal.toLowerCase())
       );
 
+      const dynamicTitle = isReceiptScan
+        ? `${lang === 'bn' ? 'মেমো স্ক্যান' : 'Memo Scan'}: ${initialItems
+            .map((it) => `${it.item_name} (${it.quantity} ${it.unit})`)
+            .filter(Boolean)
+            .join(', ')}`
+        : (p.title || '');
+
       setFormData({
         type: initialType,
-        title: p.title || '',
+        title: dynamicTitle,
         amount: totalAmt,
         total_amount: totalAmt,
         paid_amount: paidAmt,
@@ -111,8 +153,8 @@ export default function HitlConfirmationModal({
         matchedCustomerId: p.matchedCustomerId || matchedCust?.id || null,
         supplier: p.supplier || '',
         logPurchaseExpense: initialType === 'restock' ? totalAmt > 0 : true,
-        paymentMethod: p.paymentMethod || (initialType === 'baki_add' ? 'Baki' : 'Cash'),
-        matchedInventoryId: p.matchedInventoryId || initialItems[0]?.matchedItemId || '',
+        paymentMethod: p.paymentMethod || (dueAmt > 0 && paidAmt > 0 ? 'Split' : (initialType === 'baki_add' || (dueAmt > 0 && paidAmt === 0) ? 'Baki' : 'Cash')),
+        matchedInventoryId: isReceiptScan ? '' : (p.matchedInventoryId || initialItems[0]?.matchedItemId || ''),
         category: p.category || 'General'
       });
     }
@@ -347,26 +389,36 @@ export default function HitlConfirmationModal({
             type={formData.type}
             items={formData.items}
             onItemsChange={(nextItems) => {
-              const nextTotal = nextItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0);
+              const nextTotal = Math.round(nextItems.reduce((s, it) => s + (Number(it.line_total) || 0), 0) * 100) / 100;
               setFormData(prev => {
-                const nextPaid = prev.type === 'baki_add' ? 0 : Math.min(nextTotal, prev.paid_amount === prev.total_amount ? nextTotal : prev.paid_amount);
+                const nextPaid = prev.type === 'baki_add'
+                  ? 0
+                  : isPaidManuallyEdited
+                  ? Math.min(nextTotal, Math.max(0, Number(prev.paid_amount) || 0))
+                  : nextTotal;
+                const nextDue = prev.type === 'restock' || prev.type === 'expense'
+                  ? 0
+                  : Math.max(0, Math.round((nextTotal - nextPaid) * 100) / 100);
                 return {
                   ...prev,
                   items: nextItems,
                   amount: nextTotal,
                   total_amount: nextTotal,
                   paid_amount: nextPaid,
-                  due_amount: prev.type === 'restock' || prev.type === 'expense' ? 0 : Math.max(0, nextTotal - nextPaid),
+                  due_amount: nextDue,
                 };
               });
             }}
             totalAmount={formData.total_amount}
             paidAmount={formData.paid_amount}
-            onPaidChange={(paid) => setFormData(prev => ({
-              ...prev,
-              paid_amount: paid,
-              due_amount: Math.max(0, (Number(prev.total_amount) || 0) - paid),
-            }))}
+            onPaidChange={(paid) => {
+              setIsPaidManuallyEdited(true);
+              setFormData(prev => ({
+                ...prev,
+                paid_amount: paid,
+                due_amount: Math.max(0, Math.round(((Number(prev.total_amount) || 0) - paid) * 100) / 100),
+              }));
+            }}
             onTotalChange={(tot) => setFormData(prev => ({
               ...prev,
               amount: tot,

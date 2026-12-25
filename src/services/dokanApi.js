@@ -761,25 +761,54 @@ export async function scanReceiptWithGemini(base64Image, mimeType = 'image/jpeg'
         const d = json.data;
         const lineItems = Array.isArray(d.lineItems) && d.lineItems.length > 0
           ? d.lineItems
-          : [{ name: d.item || 'Scanned Items', qty: d.quantity || '1', total: d.amount || 0 }];
+          : [{ name: d.item || 'Scanned Items', quantity: parseFloat(d.quantity) || 1, unit: 'pcs', unitPrice: Number(d.amount) || 0, total: Number(d.amount) || 0 }];
 
-        const modelProvider = json.provider || json.source || 'Gemini 3.8 Flash Vision';
+        const modelProvider = json.provider || json.source || 'Gemini 3.5 Flash-Lite';
+        const mappedItems = lineItems.map((item) => {
+          const qty = Number(item.quantity ?? item.qty) || 1;
+          const rawTotal = Number(item.total) || 0;
+          const unitPrice =
+            Number(item.unitPrice) > 0
+              ? Number(item.unitPrice)
+              : qty > 0 && rawTotal > 0
+              ? Math.round((rawTotal / qty) * 100) / 100
+              : 0;
+          const lineTotal = rawTotal > 0 ? rawTotal : Math.round(qty * unitPrice * 100) / 100;
+          return {
+            name: item.name || 'Item',
+            qty,
+            quantity: qty,
+            unit: item.unit || 'pcs',
+            unitPrice,
+            total: lineTotal,
+          };
+        });
+
+        const sumItems = Math.round(mappedItems.reduce((s, it) => s + (Number(it.total) || 0), 0) * 100) / 100;
+        const totalAmount = Number(d.totalAmount ?? d.amount) > 0 ? Number(d.totalAmount ?? d.amount) : sumItems;
+        const hasPaid = d.paidAmount !== null && d.paidAmount !== undefined && Number.isFinite(Number(d.paidAmount));
+        const hasDue = d.dueAmount !== null && d.dueAmount !== undefined && Number.isFinite(Number(d.dueAmount));
+        const paidAmount = hasPaid
+          ? Math.max(0, Number(d.paidAmount))
+          : hasDue
+          ? Math.max(0, totalAmount - Number(d.dueAmount))
+          : totalAmount;
+        const dueAmount = hasDue
+          ? Math.max(0, Number(d.dueAmount))
+          : Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100);
 
         return {
           receiptId: `GEMINI-${Math.floor(1000 + Math.random() * 9000)}`,
-          vendor: d.vendor || d.customer || 'Counter Memo',
+          vendor: d.vendor || d.customerName || d.customer || '',
           date: new Date().toLocaleDateString('en-GB'),
-          transactionType: d.type || 'expense',
-          category: d.type === 'sale' ? 'Counter Sales' : 'Inventory Restock',
-          customerName: d.customer || d.vendor || 'Supplier',
-          lineItems: lineItems.map(item => ({
-            name: item.name || 'Item',
-            qty: parseFloat(item.qty) || 1,
-            unit: 'units',
-            unitPrice: Math.round(Number(item.total) / (parseFloat(item.qty) || 1)),
-            total: Number(item.total) || 0
-          })),
-          totalAmount: Number(d.amount) || 0,
+          transactionType: d.type || 'sale',
+          category: d.type === 'expense' ? 'Inventory Restock' : 'Counter Sales',
+          customerName: d.customerName || d.customer || '',
+          lineItems: mappedItems,
+          totalAmount,
+          paidAmount,
+          dueAmount,
+          note: d.note || '',
           confidence: 99,
           provider: modelProvider,
           source: modelProvider

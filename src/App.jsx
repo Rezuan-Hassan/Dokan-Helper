@@ -337,24 +337,61 @@ export default function App() {
   const handleUploadReceiptImage = async (base64Data, mimeType) => {
     setIsProcessingCommand(true);
     try {
-      showToast('Scanning receipt with Gemini Vision...', 'info');
+      showToast(lang === 'bn' ? 'মেমো স্ক্যান হচ্ছে...' : 'Scanning memo with AI Vision...', 'info');
       const scanRes = await scanReceiptWithGemini(base64Data, mimeType);
-      const primaryItem = scanRes.lineItems?.[0];
+      const scannedItems = (Array.isArray(scanRes.lineItems) ? scanRes.lineItems : []).map((it) => {
+        const qty = Number(it.quantity ?? it.qty) || 1;
+        const unitPrice = Number(it.unitPrice) || 0;
+        const lineTotal = Number(it.total) > 0 ? Number(it.total) : Math.round(qty * unitPrice * 100) / 100;
+        return {
+          matchedItemId: null,
+          item_name: it.name || 'Item',
+          quantity: qty,
+          unit: it.unit || 'pcs',
+          buy_price: 0,
+          sell_price: unitPrice,
+          unit_price: unitPrice,
+          line_total: lineTotal,
+        };
+      });
+      const primaryItem = scannedItems[0];
+      const summaryItemsStr = scannedItems
+        .map((it) => `${it.item_name} (${it.quantity} ${it.unit})`)
+        .join(', ');
+      const dynamicSummary = summaryItemsStr
+        ? `${lang === 'bn' ? 'মেমো স্ক্যান' : 'Memo Scan'}: ${summaryItemsStr}`
+        : (lang === 'bn' ? 'মেমো স্ক্যান' : 'Memo Scan');
+      const totalAmt = Number(scanRes.totalAmount) || 0;
+      const paidAmt =
+        scanRes.paidAmount !== undefined && scanRes.paidAmount !== null
+          ? Number(scanRes.paidAmount)
+          : totalAmt;
+      const dueAmt =
+        scanRes.dueAmount !== undefined && scanRes.dueAmount !== null
+          ? Number(scanRes.dueAmount)
+          : Math.max(0, totalAmt - paidAmt);
+
       setParsedHitlData({
-        rawPrompt: `Receipt: ${scanRes.vendor}`,
-        provider: scanRes.provider || scanRes.source || 'Gemini Vision',
-        source: scanRes.source || 'Gemini Vision',
+        rawPrompt: dynamicSummary,
+        provider: scanRes.provider || scanRes.source || 'Gemini 3.5 Flash-Lite',
+        source: scanRes.source || 'Gemini 3.5 Flash-Lite',
         parsed: {
-          type: scanRes.transactionType || 'expense',
-          title: scanRes.vendor || 'Scanned Receipt',
-          amount: scanRes.totalAmount || 0,
-          quantity: primaryItem?.qty || null,
-          unit: primaryItem?.unit || 'units',
-          matchedItem: primaryItem?.name || null,
-          customerName: scanRes.customerName || scanRes.vendor || 'Supplier',
-          category: scanRes.category || 'Inventory Restock',
-          confidence: scanRes.confidence || 98,
-          reasoning: `Extracted ${scanRes.lineItems?.length || 1} line item(s) from ${scanRes.vendor}. Total verified: ${formatTaka(scanRes.totalAmount)}.`
+          isReceiptScan: true,
+          type: scanRes.transactionType || 'sale',
+          title: dynamicSummary,
+          items: scannedItems,
+          amount: totalAmt,
+          total_amount: totalAmt,
+          paid_amount: paidAmt,
+          due_amount: dueAmt,
+          quantity: primaryItem?.quantity ?? null,
+          unit: primaryItem?.unit || 'pcs',
+          matchedItem: primaryItem?.item_name || null,
+          customerName: scanRes.customerName || (scanRes.transactionType === 'expense' ? scanRes.vendor || 'Supplier' : ''),
+          category: scanRes.category || (scanRes.transactionType === 'expense' ? 'Inventory Restock' : 'Counter Sales'),
+          paymentMethod: dueAmt > 0 && paidAmt > 0 ? 'Split' : (dueAmt > 0 && paidAmt === 0 ? 'Baki' : 'Cash'),
+          confidence: scanRes.confidence || 99,
+          reasoning: scanRes.note || dynamicSummary,
         }
       });
       setIsHitlModalOpen(true);

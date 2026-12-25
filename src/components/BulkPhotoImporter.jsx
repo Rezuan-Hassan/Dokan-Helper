@@ -138,7 +138,7 @@ export default function BulkPhotoImporter({
     setStep('scanning');
 
     try {
-      const compressed = await compressImageFile(file, { maxWidth: 1280, quality: 0.75 });
+      const compressed = await compressImageFile(file, { maxWidth: 1600, maxHeight: 1600, quality: 0.88 });
       setPreviewUrl(compressed.dataUrl);
 
       const result = await scanBulkDocument({

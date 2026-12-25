@@ -159,29 +159,131 @@ const ParsedCommandOutputSchema = z.object({
   note: z.string().optional().nullable().default('')
 });
 
+const BN_TO_EN_DIGIT_MAP = {
+  '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
+  '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9',
+};
+
+function cleanBengaliNumber(val, fallback = 0) {
+  if (val === null || val === undefined || val === '') return fallback;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : fallback;
+  const ascii = String(val)
+    .replace(/[০-৯]/g, (d) => BN_TO_EN_DIGIT_MAP[d] || d)
+    .replace(/\/=|\/-|৳|টাকা|tk|taka|,/gi, '')
+    .trim();
+  const match = ascii.match(/-?\d+(\.\d+)?/);
+  if (!match) return fallback;
+  const n = Number(match[0]);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 const ReceiptScanOutputSchema = z.object({
   type: z.string().optional().nullable().transform((val) => {
     const s = String(val || '').toLowerCase().trim();
-    return s === 'sale' ? 'sale' : 'expense';
-  }).default('expense'),
+    if (s === 'expense' || s === 'restock') return 'expense';
+    return 'sale';
+  }).default('sale'),
   item: z.string().optional().nullable().default('Scanned Items'),
   quantity: z.preprocess(val => String(val ?? '1'), z.string()).default('1'),
-  amount: z.preprocess(val => {
-    const n = Number(String(val ?? 0).replace(/[^0-9.-]+/g, ''));
-    return isNaN(n) ? 0 : n;
-  }, z.number()).default(0),
+  amount: z.preprocess(val => cleanBengaliNumber(val, 0), z.number()).default(0),
+  totalAmount: z.preprocess(val => cleanBengaliNumber(val, null), z.number().nullable().optional()).default(null),
+  paidAmount: z.preprocess(val => cleanBengaliNumber(val, null), z.number().nullable().optional()).default(null),
+  dueAmount: z.preprocess(val => cleanBengaliNumber(val, null), z.number().nullable().optional()).default(null),
   customer: z.string().optional().nullable().default(null),
+  customerName: z.string().optional().nullable().default(null),
   note: z.string().optional().nullable().default(''),
-  vendor: z.string().optional().nullable().default('Supplier / Counter Memo'),
+  vendor: z.string().optional().nullable().default(''),
   lineItems: z.array(z.object({
     name: z.string().optional().nullable().default('Item'),
-    qty: z.preprocess(val => String(val ?? '1'), z.string()).default('1'),
-    total: z.preprocess(val => {
-      const n = Number(String(val ?? 0).replace(/[^0-9.-]+/g, ''));
-      return isNaN(n) ? 0 : n;
-    }, z.number()).default(0)
+    qty: z.preprocess(val => cleanBengaliNumber(val, null), z.number().nullable().optional()).default(null),
+    quantity: z.preprocess(val => cleanBengaliNumber(val, null), z.number().nullable().optional()).default(null),
+    unit: z.string().optional().nullable().default(''),
+    unitPrice: z.preprocess(val => cleanBengaliNumber(val, null), z.number().nullable().optional()).default(null),
+    rate: z.preprocess(val => cleanBengaliNumber(val, null), z.number().nullable().optional()).default(null),
+    total: z.preprocess(val => cleanBengaliNumber(val, 0), z.number()).default(0)
   })).optional().default([])
 });
+
+function inferNaturalUnit(name = '') {
+  const s = String(name).toLowerCase();
+  if (/(ডিম|dim|egg|সাবান|soap|বিস্কুট|biscuit|পাউরুটি|bread|পিস|pcs|শ্যাম্পু|shampoo|পেস্ট|paste|প্যাকেট|pack)/.test(s)) {
+    return 'pcs';
+  }
+  if (/(তেল|tel|oil|দুধ|dudh|milk|পানি|pani|water|জুস|juice|লিটার|liter)/.test(s)) {
+    return 'L';
+  }
+  return 'kg';
+}
+
+function sanitizeReceiptScanData(validated) {
+  const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const lineItems = (validated.lineItems || []).map((it) => {
+    const name = String(it.name || 'Item').trim() || 'Item';
+    let qty = it.quantity ?? it.qty;
+    let unitPrice = it.unitPrice ?? it.rate;
+    let total = round2(it.total || 0);
+
+    // Ensure mathematical consistency: qty * unitPrice === total (no invented decimals)
+    if (qty > 0 && unitPrice > 0) {
+      const product = round2(qty * unitPrice);
+      if (total <= 0) {
+        total = product;
+      } else if (Math.abs(product - total) <= 1) {
+        total = product;
+      }
+    } else if (qty > 0 && total > 0) {
+      unitPrice = round2(total / qty);
+    } else if (unitPrice > 0 && total > 0) {
+      qty = round2(total / unitPrice);
+    } else if (total > 0) {
+      qty = 1;
+      unitPrice = total;
+    } else {
+      qty = qty > 0 ? qty : 1;
+      unitPrice = unitPrice > 0 ? unitPrice : 0;
+      total = round2(qty * unitPrice);
+    }
+
+    const rawUnit = String(it.unit || '').trim();
+    const unit = rawUnit || inferNaturalUnit(name);
+    return { name, quantity: qty, qty, unit, unitPrice, total };
+  });
+
+  const sumLines = round2(lineItems.reduce((s, it) => s + (Number(it.total) || 0), 0));
+  const totalAmount =
+    validated.totalAmount !== null && validated.totalAmount > 0
+      ? round2(validated.totalAmount)
+      : validated.amount > 0
+      ? round2(validated.amount)
+      : sumLines;
+
+  let paidAmount = validated.paidAmount !== null && validated.paidAmount >= 0 ? round2(validated.paidAmount) : null;
+  let dueAmount = validated.dueAmount !== null && validated.dueAmount >= 0 ? round2(validated.dueAmount) : null;
+
+  if (paidAmount !== null && dueAmount === null) {
+    dueAmount = round2(Math.max(0, totalAmount - paidAmount));
+  } else if (dueAmount !== null && paidAmount === null) {
+    paidAmount = round2(Math.max(0, totalAmount - dueAmount));
+  } else if (paidAmount === null && dueAmount === null) {
+    paidAmount = totalAmount;
+    dueAmount = 0;
+  }
+
+  return {
+    type: validated.type || 'sale',
+    item: lineItems[0]?.name || validated.item || 'Scanned Items',
+    quantity: String(lineItems[0]?.quantity ?? validated.quantity ?? '1'),
+    amount: totalAmount,
+    totalAmount,
+    paidAmount,
+    dueAmount,
+    customer: validated.customerName || validated.customer || null,
+    customerName: validated.customerName || validated.customer || null,
+    vendor: validated.vendor || '',
+    note: validated.note || '',
+    lineItems,
+  };
+}
 
 const InsightItemSchema = z.object({
   id: z.string().optional().nullable().default(() => `insight-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`),
@@ -768,28 +870,51 @@ Return strictly a valid JSON object matching this schema (no extra prose):
 
     const cleanBase64 = image.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
 
-    const receiptPrompt = `Act as an intelligent document OCR and bookkeeping parser for a Bangladeshi retail/wholesale trade cash memo or receipt.
-Inspect this image carefully.
-1. Determine if this is a wholesale supplier receipt (an "expense" for stock restock) or counter sales memo (a "sale").
-2. Extract the vendor/shop name or customer name.
-3. Extract the primary item or list of items and quantities.
-4. Extract the total final amount in Bangladeshi Taka (৳). Notice both Bengali digits (০-৯) and English digits.
-5. Provide a short 1-line summary note.
+    const receiptPrompt = `You are a precision OCR parser for handwritten and printed Bangladeshi shop memos (মুদি দোকানের ক্যাশ মেমো / খাতা).
+Shops write memos in MANY layouts — e.g.:
+- "নাম | দর | টাকা" with multiplication expressions like "৭০ × ৫ | ৩৫০/="
+- "নাম | পরিমাণ | দর | মোট"
+- Freeform lines like "গম ৫ কেজি ৩৫০"
+- Optional footer lines: "টোটাল / মোট", "জমা / নগদ / পেইড", "বাকি / ডিউ", and customer name.
+
+STRICT ACCURACY RULES:
+1. READ EXACTLY WHAT IS WRITTEN — NEVER hallucinate or substitute an item with an unrelated product (for example, if the memo says "গম", return "গম" — NEVER turn it into "Miniket Chal" or invent unrelated prices).
+2. BENGALI DIGITS & CURRENCY: Convert ALL Bengali digits (০ ১ ২ ৩ ৪ ৫ ৬ ৭ ৮ ৯) to standard Western digits (0-9). Strip "/=", "/-", "৳", "টাকা", "tk". Look carefully at handwritten Bengali digits: "৪" is a closed double-loop (like "8"), whereas "৫" has an open bottom/left curve curving right; "১" is a single hooked stroke, whereas "২" curves back across at the bottom. Cross-check every digit of "জমা" and "বাকি" visually against "টোটাল".
+3. MULTIPLICATION EXPRESSIONS (CRITICAL):
+   - When you see "দর × পরিমাণ" or "পরিমাণ × দর" (like "৭০ × ৫" -> 70 x 5, "১৪০ × ২" -> 140 x 2, "১৩ × ২" -> 13 x 2), mathematically cross-check against the line total ("টাকা" column):
+     * "quantity" = number of units (e.g., 5, 2, 2)
+     * "unitPrice" = rate per unit (e.g., 70, 140, 13)
+     * "total" = line total (e.g., 350, 280, 26)
+     * Verify: quantity * unitPrice === total!
+   - If only quantity and total are written, compute unitPrice = +(total / quantity).toFixed(2).
+   - If only total is written with no quantity, set quantity = 1 and unitPrice = total.
+   - NEVER invent fake decimals like 70.5 or 64.2 when whole numbers are written on the memo.
+4. NATURAL UNITS: Infer accurate units ("kg" for চাল/গম/চিনি/আটা/ডাল/আলু, "pcs" for ডিম/সাবান/বিস্কুট/পিস, "L" for তেল/দুধ) instead of blindly setting everything to "kg".
+5. BOTTOM FINANCIAL SUMMARY (CRITICAL):
+   - Carefully read "টোটাল" / "মোট" -> "totalAmount"
+   - Carefully read "জমা" / "নগদ" / "পেইড" -> "paidAmount" (null ONLY if not written)
+   - Carefully read "বাকি" / "ডিউ" -> "dueAmount" (null ONLY if not written)
+   - Cross-check: totalAmount - paidAmount === dueAmount!
+   - Read customer name if written -> "customerName".
+6. Determine "type": "expense" ONLY if clearly a wholesale supplier purchase invoice; otherwise "sale".
+7. Preserve Bangla item names as written (e.g., "গম", "চিনি", "ডিম") — fix obvious spelling only, never replace with a different item.
 
 Return strictly a valid JSON object:
 {
-  "type": "expense" | "sale",
-  "item": string,
-  "quantity": string,
-  "amount": number,
-  "customer": string | null,
-  "note": string,
+  "type": "sale" | "expense",
+  "customerName": string | null,
   "vendor": string,
   "lineItems": [
-    { "name": string, "qty": string, "total": number }
-  ]
+    { "name": string, "quantity": number, "unit": "kg" | "pcs" | "L" | "gm" | "ml" | "pack", "unitPrice": number, "total": number }
+  ],
+  "totalAmount": number,
+  "paidAmount": number | null,
+  "dueAmount": number | null,
+  "note": string
 }`;
 
+    let rawText = '';
+    let provider = '';
     if (hasGemini) {
       try {
         const contents = [
@@ -801,9 +926,46 @@ Return strictly a valid JSON object:
           },
           receiptPrompt
         ];
-        const { text: rawText, provider } = await callGoogleCascade(ai, contents, 0.1, ['gemini-3.5-flash-lite', 'gemma-4-31b-it']);
+        const gRes = await callGoogleCascade(ai, contents, 0.1, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemma-4-31b-it']);
+        rawText = gRes.text;
+        provider = gRes.provider;
+      } catch (geminiErr) {
+        console.warn('[AI Router] Gemini Vision failed for scan_receipt:', geminiErr.message);
+      }
+    }
+
+    if (!rawText && hasOpenRouter) {
+      try {
+        const catalog = await resolveOpenRouterModels();
+        const orRes = await callOpenRouter({
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: receiptPrompt },
+                {
+                  type: 'image_url',
+                  image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${cleanBase64}` },
+                },
+              ],
+            },
+          ],
+          modelCandidates: catalog.nemotronChain,
+          jsonMode: true,
+          temperature: 0.1,
+          timeoutMs: 25000,
+        });
+        rawText = orRes.text;
+        provider = `OpenRouter (${orRes.modelUsed})`;
+      } catch (orErr) {
+        console.warn('[AI Router] OpenRouter Vision failed for scan_receipt:', orErr.message);
+      }
+    }
+
+    if (rawText) {
+      try {
         const rawJson = extractJson(rawText);
-        const validated = ReceiptScanOutputSchema.parse(rawJson);
+        const validated = sanitizeReceiptScanData(ReceiptScanOutputSchema.parse(rawJson));
         return sendJson(res, 200, {
           success: true,
           fallback: false,
@@ -811,8 +973,8 @@ Return strictly a valid JSON object:
           source: provider,
           data: validated
         });
-      } catch (geminiErr) {
-        console.warn('Gemini Vision failed:', geminiErr.message);
+      } catch (parseErr) {
+        console.warn('[AI Router] scan_receipt JSON parse failed:', parseErr.message);
       }
     }
 

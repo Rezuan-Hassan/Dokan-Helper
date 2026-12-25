@@ -32,7 +32,7 @@ export default function CartItemsEditor({
   inventoryList = [],
   customersList = [],
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { td } = useLocalize();
   const [suggestField, setSuggestField] = useState(null);
   const [suggestIdx, setSuggestIdx] = useState(-1);
@@ -145,9 +145,21 @@ export default function CartItemsEditor({
             )}
           </div>
 
+          {/* Desktop Column Headers (non-restock) */}
+          {!isRestock && (
+            <div className="hidden sm:grid grid-cols-12 gap-1.5 px-2 text-[10px] font-bold text-slate-500">
+              <div className="col-span-4 pl-7">{lang === 'bn' ? 'পণ্যের নাম' : 'Item Name'}</div>
+              <div className="col-span-2">{lang === 'bn' ? 'পরিমাণ' : 'Qty'}</div>
+              <div className="col-span-2">{lang === 'bn' ? 'একক' : 'Unit'}</div>
+              <div className="col-span-2">{lang === 'bn' ? 'দর (৳)' : 'Rate (৳)'}</div>
+              <div className="col-span-2 text-right pr-6">{lang === 'bn' ? 'মোট' : 'Total'}</div>
+            </div>
+          )}
+
           <div className="space-y-2">
             {items.map((item, idx) => {
               const rowStockValue = Math.round((Number(item.quantity) || 0) * (Number(item.buy_price) || 0));
+              const computedLineTotal = round2((Number(item.quantity) || 0) * (Number(item.unit_price) || 0));
               return isRestock ? (
                 <div key={idx} className="grid grid-cols-12 gap-1.5 items-end bg-white p-2.5 rounded-xl border border-slate-200/70 text-xs">
                   <div className="col-span-12 sm:col-span-4">
@@ -224,8 +236,12 @@ export default function CartItemsEditor({
                   </div>
                 </div>
               ) : (
-                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-white p-2 rounded-xl border border-slate-200/70 text-xs">
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-end sm:items-center bg-white p-2.5 sm:p-2 rounded-xl border border-slate-200/70 text-xs">
+                  {/* 1. Item Name */}
                   <div className="col-span-12 sm:col-span-4">
+                    <label className="sm:hidden text-[9px] font-bold text-slate-400 block mb-0.5 pl-7">
+                      {lang === 'bn' ? 'পণ্যের নাম' : 'Item Name'}
+                    </label>
                     <div className="flex items-center gap-1.5">
                       <ProductBadgeIcon name={item.item_name} size="sm" />
                       <input
@@ -234,70 +250,81 @@ export default function CartItemsEditor({
                         placeholder={t('hitl.itemNamePh')}
                         value={item.item_name || ''}
                         onChange={(e) => handleItemField(idx, 'item_name', e.target.value)}
-                        className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-medium text-slate-800 disabled:opacity-70"
+                        className="w-full min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border border-slate-200 bg-slate-50/50 font-medium text-slate-800 disabled:opacity-70"
                       />
                     </div>
                   </div>
+                  {/* 2. Qty */}
                   <div className="col-span-3 sm:col-span-2">
+                    <label className="sm:hidden text-[9px] font-bold text-slate-400 block mb-0.5">
+                      {lang === 'bn' ? 'পরিমাণ' : 'Qty'}
+                    </label>
                     <input
                       type="number"
                       min="0"
                       step="any"
                       disabled={disabled}
-                      placeholder="Qty"
+                      placeholder={lang === 'bn' ? 'পরিমাণ' : 'Qty'}
                       value={item.quantity ?? ''}
                       onChange={(e) => handleItemField(idx, 'quantity', e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-800 disabled:opacity-70"
+                      className="w-full min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-800 font-semibold disabled:opacity-70"
                     />
                   </div>
+                  {/* 3. Unit */}
                   <div className="col-span-3 sm:col-span-2">
+                    <label className="sm:hidden text-[9px] font-bold text-slate-400 block mb-0.5">
+                      {lang === 'bn' ? 'একক' : 'Unit'}
+                    </label>
                     <input
                       type="text"
+                      list="dokan-unit-options"
                       disabled={disabled}
-                      placeholder="Unit"
+                      placeholder={lang === 'bn' ? 'একক' : 'Unit'}
                       value={item.unit || ''}
                       onChange={(e) => handleItemField(idx, 'unit', e.target.value)}
-                      className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-600 disabled:opacity-70"
+                      className="w-full min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border border-slate-200 bg-slate-50/50 text-slate-600 disabled:opacity-70"
                     />
                   </div>
+                  {/* 4. Unit Price (Rate) */}
                   <div className="col-span-3 sm:col-span-2">
+                    <label className="sm:hidden text-[9px] font-bold text-slate-400 block mb-0.5">
+                      {lang === 'bn' ? 'দর (৳)' : 'Rate'}
+                    </label>
                     <input
                       type="number"
                       min="0"
                       step="any"
                       disabled={disabled}
-                      placeholder="Rate"
-                      title="Unit price"
+                      placeholder={lang === 'bn' ? 'দর' : 'Rate'}
+                      title={lang === 'bn' ? 'প্রতি একক দর' : 'Unit price'}
                       value={item.unit_price ?? 0}
                       onChange={(e) => handleItemField(idx, 'unit_price', e.target.value)}
-                      className={`w-full px-2 py-1 rounded-lg border bg-slate-50/50 text-slate-700 disabled:opacity-70 ${
-                        isSaleOrBaki && Number(item.line_total) <= 0
+                      className={`w-full min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border bg-slate-50/50 text-slate-800 font-semibold disabled:opacity-70 ${
+                        isSaleOrBaki && computedLineTotal <= 0
                           ? 'border-amber-400 ring-1 ring-amber-200'
                           : 'border-slate-200'
                       }`}
                     />
                   </div>
-                  <div className="col-span-3 sm:col-span-2 flex items-center gap-1">
-                    <input
-                      type="number"
-                      min="0"
-                      disabled={disabled}
-                      placeholder="Total"
-                      title="Line total"
-                      value={item.line_total ?? 0}
-                      onChange={(e) => handleItemField(idx, 'line_total', e.target.value)}
-                      className={`w-full px-2 py-1 rounded-lg border bg-slate-50/50 font-bold text-slate-900 disabled:opacity-70 ${
-                        isSaleOrBaki && Number(item.line_total) <= 0
-                          ? 'border-amber-400 ring-1 ring-amber-200'
-                          : 'border-slate-200'
+                  {/* 5. Read-Only Calculated Line Total (Qty × Rate) + Remove × */}
+                  <div className="col-span-3 sm:col-span-2 flex items-center justify-end gap-1 pb-1 sm:pb-0">
+                    <span
+                      title={`${item.quantity || 0} × ${item.unit_price || 0} = ${computedLineTotal}`}
+                      className={`px-1.5 py-1 rounded-lg text-[11px] font-extrabold whitespace-nowrap tabular-nums ${
+                        isSaleOrBaki && computedLineTotal <= 0
+                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                          : 'bg-emerald-50 text-[#054437] border border-emerald-100'
                       }`}
-                    />
+                    >
+                      {formatTaka(computedLineTotal)}
+                    </span>
                     {!disabled && items.length > 1 && (
                       <button
                         type="button"
                         onClick={() => handleRemoveItem(idx)}
-                        title="Remove item"
-                        className="p-1 text-slate-400 hover:text-coral-600 rounded-md hover:bg-coral-50"
+                        title={lang === 'bn' ? 'বাদ দিন' : 'Remove item'}
+                        aria-label={lang === 'bn' ? 'বাদ দিন' : 'Remove item'}
+                        className="p-1 text-slate-400 hover:text-rose-600 rounded-md hover:bg-rose-50 shrink-0 transition"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -307,6 +334,17 @@ export default function CartItemsEditor({
               );
             })}
           </div>
+          <datalist id="dokan-unit-options">
+            <option value="kg" />
+            <option value="pcs" />
+            <option value="L" />
+            <option value="gm" />
+            <option value="ml" />
+            <option value="pack" />
+            <option value="hali" />
+            <option value="dozen" />
+            <option value="bosta" />
+          </datalist>
           {hasMissingPrice && (
             <div className="flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
               <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -392,6 +430,17 @@ export default function CartItemsEditor({
               <option value="Nagad">Nagad</option>
             </select>
           </div>
+          <datalist id="dokan-unit-options">
+            <option value="kg" />
+            <option value="pcs" />
+            <option value="L" />
+            <option value="gm" />
+            <option value="ml" />
+            <option value="pack" />
+            <option value="hali" />
+            <option value="dozen" />
+            <option value="bosta" />
+          </datalist>
           {hasMissingPrice && (
             <div className="flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-xl">
               <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />

@@ -4,7 +4,7 @@
  * before uploading to /api/gemini so mobile photos stay well under Vercel's 4.5MB limit.
  */
 
-export async function compressImageFile(file, { maxWidth = 1280, quality = 0.75 } = {}) {
+export async function compressImageFile(file, { maxWidth = 1600, maxHeight = 1600, quality = 0.88 } = {}) {
   if (!file) throw new Error('No image file provided');
 
   return new Promise((resolve, reject) => {
@@ -17,9 +17,11 @@ export async function compressImageFile(file, { maxWidth = 1280, quality = 0.75 
         let width = img.naturalWidth || img.width;
         let height = img.naturalHeight || img.height;
 
-        if (width > maxWidth) {
-          height = Math.round((height * maxWidth) / width);
-          width = maxWidth;
+        const maxDim = Math.max(maxWidth, maxHeight);
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
         }
 
         const canvas = document.createElement('canvas');
