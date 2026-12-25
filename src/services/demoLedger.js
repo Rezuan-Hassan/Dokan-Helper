@@ -158,7 +158,9 @@ export function confirmDemoTransaction(txData, currentState) {
     message = `Expense recorded: ${formatCurrency(totalAmount)}`;
   } else if (actionType === 'restock') {
     for (const line of items) {
-      const match = findInventoryMatch(line.item_name || '', line.matchedItemId || null, state.inventory);
+      const match = line.isNewProduct
+        ? null
+        : findInventoryMatch(line.item_name || '', line.matchedItemId || null, state.inventory);
       const lineQty = Math.max(0, Number(line.quantity) || 0);
       const lineUnit = (line.unit || match?.unit || 'pcs').trim();
       const baseQty = match ? convertToBaseUnit(lineQty, lineUnit, match.unit) : lineQty;
@@ -212,7 +214,9 @@ export function confirmDemoTransaction(txData, currentState) {
   } else {
     // Sale / Baki / Split
     for (const line of items) {
-      const match = findInventoryMatch(line.item_name || '', line.matchedItemId || null, state.inventory);
+      const match = line.isNewProduct
+        ? null
+        : findInventoryMatch(line.item_name || '', line.matchedItemId || null, state.inventory);
       if (match && Number(line.quantity) > 0) {
         const idx = state.inventory.findIndex((i) => i.id === match.id);
         if (idx >= 0) {

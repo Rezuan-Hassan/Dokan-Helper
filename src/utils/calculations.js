@@ -59,18 +59,45 @@ function getSynonymTokens(text = '') {
   const words = lower.split(/[\s,()\-_/]+/).filter(Boolean);
   const expanded = new Set([lower, ...words]);
   for (const group of SYNONYM_GROUPS) {
-    if (group.some((alias) => lower.includes(alias))) {
+    if (group.some((alias) => words.includes(alias) || lower === alias)) {
       for (const alias of group) expanded.add(alias);
     }
   }
   return Array.from(expanded);
 }
 
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
- * Matches an item against live Supabase inventory using ID, exact name, partial name,
- * and English <-> Banglish <-> Bangla synonym aliases.
+ * Strict whole-word / token match (prevents false substring matches like "cha" inside "Miniket Chal").
+ * Works across English, Banglish, and Bangla script.
  */
-export function findInventoryMatch(itemName = '', matchedItemId = null, inventory = []) {
+function hasWholeTokenMatch(haystack = '', needle = '') {
+  const h = String(haystack || '').trim().toLowerCase();
+  const n = String(needle || '').trim().toLowerCase();
+  if (!h || !n) return false;
+  if (h === n) return true;
+  const hTokens = h.split(/[\s,./()\-_]+/).filter(Boolean);
+  const nTokens = n.split(/[\s,./()\-_]+/).filter(Boolean);
+  if (nTokens.length === 0 || hTokens.length === 0) return false;
+  // Every token in the needle must exist as an EXACT full token in haystack
+  if (nTokens.every((tok) => hTokens.includes(tok))) return true;
+  // Or word-boundary match for ASCII-only single words >= 3 chars
+  if (/^[a-z0-9]+$/.test(n) && n.length >= 3) {
+    return new RegExp(`\\b${escapeRegExp(n)}\\b`, 'i').test(h);
+  }
+  return false;
+}
+
+/**
+ * Matches an item against live Supabase inventory using ID, exact name, strict whole-word/product-level match,
+ * and English <-> Banglish <-> Bangla synonym aliases.
+ * NEVER does loose substring matching (so "cha" will NOT match "Miniket Chal").
+ */
+export function findInventoryMatch(itemName = '', matchedItemId = null, inventory = [], options = {}) {
+  if (options?.isNewProduct) return null;
   if (!Array.isArray(inventory) || inventory.length === 0) return null;
 
   if (matchedItemId) {
@@ -81,23 +108,32 @@ export function findInventoryMatch(itemName = '', matchedItemId = null, inventor
   const clean = String(itemName || '').trim().toLowerCase();
   if (!clean) return null;
 
-  // 1. Exact name match
-  const exact = inventory.find((i) => i.name.trim().toLowerCase() === clean);
+  // 1. Exact name match (checks name, nameEn, nameBn)
+  const exact = inventory.find((i) => {
+    const candidates = [i.name, i.nameEn, i.name_en, i.nameBn, i.name_bn]
+      .map((s) => String(s || '').trim().toLowerCase())
+      .filter(Boolean);
+    return candidates.includes(clean);
+  });
   if (exact) return exact;
 
-  // 2. Partial substring match
-  const partial = inventory.find(
-    (i) =>
-      i.name.toLowerCase().includes(clean) || clean.includes(i.name.toLowerCase())
-  );
-  if (partial) return partial;
+  // 2. Strict whole-word / token-level match (prevents "cha" matching "Miniket Chal")
+  const wholeMatch = inventory.find((i) => {
+    const candidates = [i.name, i.nameEn, i.name_en, i.nameBn, i.name_bn]
+      .map((s) => String(s || '').trim().toLowerCase())
+      .filter(Boolean);
+    return candidates.some(
+      (c) => hasWholeTokenMatch(c, clean) || hasWholeTokenMatch(clean, c)
+    );
+  });
+  if (wholeMatch) return wholeMatch;
 
-  // 3. Synonym / cross-script match (e.g., "চিনি" -> "Sugar")
+  // 3. Synonym / cross-script exact-token match (e.g., "চিনি" -> "Sugar")
   const tokens = getSynonymTokens(clean);
   for (const inv of inventory) {
-    const invLower = inv.name.trim().toLowerCase();
+    const invLower = String(inv.name || '').trim().toLowerCase();
     const invTokens = getSynonymTokens(invLower);
-    if (tokens.some((t) => invTokens.includes(t))) {
+    if (tokens.some((t) => t.length >= 2 && invTokens.includes(t))) {
       return inv;
     }
   }
@@ -115,11 +151,14 @@ export function calculateSaleLineItem(rawItem = {}, inventory = [], actionType =
 
   const qty = Math.max(0, Number(rawItem.quantity ?? rawItem.qty) || 1);
   const itemName = String(rawItem.item_name || rawItem.name || '').trim();
-  const inv = findInventoryMatch(
-    itemName,
-    rawItem.matchedItemId || rawItem.product_id || null,
-    inventory
-  );
+  const isNewProduct = Boolean(rawItem.isNewProduct);
+  const inv = isNewProduct
+    ? null
+    : findInventoryMatch(
+        itemName,
+        rawItem.matchedItemId || rawItem.product_id || null,
+        inventory
+      );
 
   const unit = String(rawItem.unit || inv?.unit || 'pcs').trim() || 'pcs';
   const targetUnit = inv?.unit || unit;

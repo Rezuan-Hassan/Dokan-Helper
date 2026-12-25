@@ -1007,10 +1007,10 @@ export async function confirmTransaction(txData, currentState, userId) {
     if (txErr) throw txErr;
     message = `Expense recorded: ${formatTaka(totalAmount)}`;
 
-  // 3. Restock (Loops through items[], auto-creates or increments inventory + optional expense log)
+  // 3. Restock (Loops through items[], skips matching for isNewProduct=true, else strict whole-word match)
   } else if (actionType === 'restock') {
     for (const line of items) {
-      const invObj = await resolveLineInventory(line);
+      const invObj = line.isNewProduct ? null : await resolveLineInventory(line);
       const lineQty = Math.max(0, Number(line.quantity) || 0);
       const lineUnit = (line.unit || invObj?.unit || 'pcs').trim();
       const baseQty = invObj ? convertToBaseUnit(lineQty, lineUnit, invObj.unit) : lineQty;
@@ -1033,12 +1033,15 @@ export async function confirmTransaction(txData, currentState, userId) {
           .eq('user_id', userId);
         if (invErr) throw invErr;
       } else if (line.item_name) {
+        const exactName = line.item_name.trim();
         const { error: invInsertErr } = await supabase
           .from('inventory')
           .insert(
             sanitizePayload('inventory', {
               user_id: userId,
-              name: line.item_name.trim(),
+              name: exactName,
+              name_en: line.name_en || exactName,
+              name_bn: line.name_bn || '',
               category: txData.category || 'Grocery',
               quantity: lineQty,
               unit: lineUnit,

@@ -331,13 +331,21 @@ export function parseSmartOfflineCommand(rawText = '', state = {}) {
   const inventory = Array.isArray(state?.inventory) ? state.inventory : [];
   const customers = Array.isArray(state?.customersBaki) ? state.customersBaki : [];
 
+  // Distinguish "Add New Product to Inventory" (NO matching) vs explicit "Restock" (strict whole-word matching)
+  const isExplicitRestock = /(restock|রিস্টক|স্টক বাড়াও|স্টক বাড়াও|স্টক যোগ|add stock|stock add)/i.test(lower);
+  const isNewProductCmd =
+    !isExplicitRestock &&
+    /(add to inventory|add new product|new product|add product|নতুন পণ্য|ইনভেন্টরিতে অ্যাড|ইনভেন্টরিতে যোগ|ইনভেন্টরি তে অ্যাড)/i.test(
+      lower
+    );
+
   // Extract type
   let type = 'sale';
   if (/(joma|shodh|paid due|baki dilo|জমা|পরিশোধ|শোধ)/i.test(lower)) {
     type = 'baki_payment';
   } else if (/(khoroch|expense|bill|vara|rent|biddut|খরচ|বিল|ভাড়া|বিদ্যুৎ)/i.test(lower)) {
     type = 'expense';
-  } else if (/(restock|kinlam|add stock|stock add|স্টক|কিনলাম|মাল ক্রয়)/i.test(lower)) {
+  } else if (isNewProductCmd || isExplicitRestock || /(kinlam|স্টক|কিনলাম|মাল ক্রয়)/i.test(lower)) {
     type = 'restock';
   } else if (/(baki|due|credit|বাকি)/i.test(lower)) {
     type = 'baki_add';
@@ -366,25 +374,34 @@ export function parseSmartOfflineCommand(rawText = '', state = {}) {
   const phoneMatch = normalized.match(/(?:\+?88)?(01\d{9})/);
   const customerPhone = phoneMatch ? phoneMatch[1] : '';
 
-  // Match existing inventory product across name_en / name_bn
-  const matchedInv = inventory.find((item) => {
-    const en = String(item?.nameEn || item?.name || '').toLowerCase();
-    const bn = String(item?.nameBn || '').toLowerCase();
-    const enWord = en.split(' ')[0];
-    const bnWord = bn.split(' ')[0];
-    return (
-      (en && lower.includes(en)) ||
-      (bn && lower.includes(bn)) ||
-      (enWord && enWord.length > 2 && lower.includes(enWord)) ||
-      (bnWord && bnWord.length > 1 && lower.includes(bnWord))
-    );
-  });
+  // Strict whole-word token match (NEVER matches "cha" inside "Miniket Chal")
+  const matchesWholeWord = (textStr, term) => {
+    const t = String(term || '').trim().toLowerCase();
+    if (!t || t.length < 2) return false;
+    const textTokens = String(textStr || '')
+      .toLowerCase()
+      .split(/[\s,./()\-_]+/)
+      .filter(Boolean);
+    const termTokens = t.split(/[\s,./()\-_]+/).filter(Boolean);
+    if (termTokens.length === 0) return false;
+    return termTokens.every((tok) => textTokens.includes(tok));
+  };
+
+  // Match existing inventory ONLY when NOT adding a brand-new product
+  const matchedInv = isNewProductCmd
+    ? null
+    : inventory.find((item) => {
+        const candidates = [item?.name, item?.nameEn, item?.name_en, item?.nameBn, item?.name_bn]
+          .map((v) => String(v || '').trim())
+          .filter(Boolean);
+        return candidates.some((c) => matchesWholeWord(lower, c));
+      });
 
   // Match existing customer
   const matchedCust = customers.find((c) => {
     const cn = String(c?.customerName || '').toLowerCase().trim();
     const first = cn.split(' ')[0];
-    return (cn && lower.includes(cn)) || (first && first.length > 2 && lower.includes(first));
+    return (cn && matchesWholeWord(lower, cn)) || (first && first.length > 2 && matchesWholeWord(lower, first));
   });
 
   // Fallback customer name extraction (first word before number on baki / payment commands)
@@ -398,9 +415,10 @@ export function parseSmartOfflineCommand(rawText = '', state = {}) {
 
   return {
     type,
+    isNewProduct: isNewProductCmd,
     title: rawText.trim(),
-    matchedInventoryId: matchedInv?.id || null,
-    matchedItem: matchedInv?.name || null,
+    matchedInventoryId: isNewProductCmd ? null : (matchedInv?.id || null),
+    matchedItem: isNewProductCmd ? null : (matchedInv?.name || null),
     quantity,
     unit: matchedInv?.unit || unit,
     amount,
@@ -411,12 +429,13 @@ export function parseSmartOfflineCommand(rawText = '', state = {}) {
     customerPhone: customerPhone || matchedCust?.phone || '',
     matchedCustomerId: matchedCust?.id || null,
     paymentMethod: type === 'baki_add' ? 'Baki' : 'Cash',
-    items: matchedInv || amount > 0
+    items: matchedInv || amount > 0 || isNewProductCmd
       ? [{
-          matchedItemId: matchedInv?.id || null,
-          item_name: matchedInv?.name || rawText.trim(),
-          name_en: matchedInv?.nameEn || matchedInv?.name || rawText.trim(),
-          name_bn: matchedInv?.nameBn || '',
+          matchedItemId: isNewProductCmd ? null : (matchedInv?.id || null),
+          isNewProduct: isNewProductCmd,
+          item_name: isNewProductCmd ? rawText.trim() : (matchedInv?.name || rawText.trim()),
+          name_en: isNewProductCmd ? rawText.trim() : (matchedInv?.nameEn || matchedInv?.name || rawText.trim()),
+          name_bn: isNewProductCmd ? '' : (matchedInv?.nameBn || ''),
           quantity,
           unit: matchedInv?.unit || unit,
           unit_price: quantity > 0 && amount > 0 ? Math.round((amount / quantity) * 100) / 100 : (matchedInv?.sellingPrice || 0),

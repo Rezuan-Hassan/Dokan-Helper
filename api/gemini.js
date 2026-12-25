@@ -119,7 +119,10 @@ const toNumber = (fallback = 0) =>
 
 const CartLineItemSchema = z.object({
   matchedItemId: z.string().optional().nullable().default(null),
+  isNewProduct: z.boolean().optional().default(false),
   item_name: z.string().optional().nullable().default('Item'),
+  name_en: z.string().optional().nullable().default(''),
+  name_bn: z.string().optional().nullable().default(''),
   quantity: toNumber(1).default(1),
   unit: z.string().optional().nullable().default('pcs'),
   buy_price: z.coerce.number().min(0).optional().default(0),
@@ -730,11 +733,16 @@ PARSING RULES & INSTRUCTIONS:
    - "baki_payment": Customer pays back / clears existing due ("baki shodh", "shodh dilo", "baki dilo", "বাকি পরিশোধ", "পরিশোধ").
    - "restock": Shopkeeper purchases wholesale inventory ("mal kinlam", "restock", "mal anlam", "পাইকারি কিনলাম").
 
-2. CONTEXT-AWARE INTELLIGENT MATCHING & ENTITY STANDARDIZATION (CRITICAL):
-   - Match Existing Records First: Always check [EXISTING BAKI / DEBTOR CUSTOMERS] and [CURRENT INVENTORY CATALOG] before naming any entity.
-     * If the user says "ডিম" and "Egg" (or "Dim") already exists in [CURRENT INVENTORY CATALOG], ALWAYS use that exact existing "name" in "itemName" and "items[].item_name", and set "matchedItemId" to its exact "id".
-     * If the mentioned customer matches someone in [EXISTING BAKI / DEBTOR CUSTOMERS] (even if written in Bangla script like "রহিম মিয়া" while stored as "Rahim Mia"), ALWAYS use their exact existing "customerName" and set "matchedCustomerId" to their exact "id".
-   - Standardize New Entity Names: Even if the user speaks or writes in Bangla script (e.g., "মিনিকেট চাল", "সয়াবিন তেল", "ডিম", "রহিম মিয়া"), ALWAYS translate or transliterate "itemName", "items[].item_name", "customerName", and "unit" into clean English or standard Banglish Title Case (e.g., "Miniket Chal", "Soybean Oil", "Egg", "Rahim Mia") inside the structured JSON. Standardize units to clean English/Banglish ("kg", "L", "pcs", "gm", "ml", "powa", "hali", "dozen", "bosta", "packs").
+2. ADD NEW PRODUCT VS. RESTOCK EXISTING PRODUCT (CRITICAL):
+   - **ADD TO INVENTORY (New Product — NO Matching):** If the user says "add to inventory", "add new product", "new product", "নতুন পণ্য", or "ইনভেন্টরিতে অ্যাড করো" (WITHOUT explicitly saying "restock", "রিস্টক", "স্টক বাড়াও", or "স্টক যোগ"):
+     * Set "type": "restock" AND set "isNewProduct": true and "matchedItemId": null on EVERY item.
+     * SKIP existing-inventory fuzzy matching completely and keep the EXACT product name the user provided (NEVER replace or merge it with an existing product — e.g., NEVER turn "Ispahani Tea" / "চা পাতা" into "Miniket Chal").
+   - **RESTOCK (Existing Product — Strict Whole-Word Matching):** If the user explicitly says "restock", "রিস্টক", "স্টক বাড়াও", or "স্টক যোগ":
+     * Set "type": "restock" and "isNewProduct": false.
+     * Match against [CURRENT INVENTORY CATALOG] strictly by exact/whole-word product meaning (NEVER false substring matches like "cha" inside "Miniket Chal"). If no genuine match exists, keep "matchedItemId": null and keep the user's exact name.
+   - **Context-Aware Matching (Sales / Dues / Payments):**
+     * For sales/baki, match genuine existing products in [CURRENT INVENTORY CATALOG] (e.g. "ডিম" -> "Egg") and existing customers in [EXISTING BAKI / DEBTOR CUSTOMERS] (e.g. "রহিম মিয়া" -> "Rahim Mia").
+   - **Standardize New Entity Names:** Populate "name_en" and authentic semantic "name_bn" (e.g., "Wheat" -> "গম", never phonetic "হুইট"), while keeping "item_name" exact to what the user requested when "isNewProduct": true. Standardize units ("kg", "L", "pcs", "gm", "ml", "powa", "hali", "dozen", "bosta", "packs").
 
 3. MULTI-ITEM, BANGLADESHI UNITS & SPLIT PAYMENT EXTRACTION:
    - Convert Bengali numerals (০-৯) to 0-9. Preserve Bangladeshi retail units like "kg", "powa", "gm", "bosta", "L", "ml", "hali", "dozen", "pcs", "packs".
@@ -769,6 +777,7 @@ Return strictly a valid JSON object matching this schema (no extra prose):
   "items": [
     {
       "matchedItemId": string | null,
+      "isNewProduct": boolean,
       "item_name": string,
       "name_en": string,
       "name_bn": string,
