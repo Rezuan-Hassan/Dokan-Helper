@@ -29,6 +29,7 @@ import {
   adjustDemoInventoryStock,
   deleteDemoTransactionWithRollback,
   updateDemoCustomerPhone,
+  deleteDemoCustomerDue,
   addDemoInventoryItem,
   importDemoBulkRows,
 } from './demoLedger';
@@ -36,6 +37,12 @@ import {
   generateSmartOfflineAnswer,
   parseSmartOfflineCommand,
 } from '../utils/offlineAssistant';
+import {
+  getBDDateString,
+  getBDDateAnchors,
+  getTxBDDateKey,
+  buildBDDailyTotals,
+} from '../utils/bdDate';
 
 function isDemoUser(userId) {
   return !userId || userId === 'demo-bismillah-store';
@@ -155,13 +162,13 @@ export function buildWeeklyTrends(transactions = []) {
   for (let i = 6; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(today.getDate() - i);
-    const dateKey = d.toISOString().split('T')[0];
+    const dateKey = getBDDateString(d);
     const dayName = i === 0
       ? 'Today'
-      : d.toLocaleDateString('en-US', { weekday: 'short' });
-    const dateLabel = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      : d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Dhaka' });
+    const dateLabel = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Dhaka' });
 
-    const dayTxs = transactions.filter((tx) => tx.dateKey === dateKey);
+    const dayTxs = transactions.filter((tx) => getTxBDDateKey(tx) === dateKey);
     const sales = dayTxs
       .filter((tx) => tx.type === 'sale')
       .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
@@ -303,8 +310,9 @@ function mapCustomerRow(row) {
 
 function mapTransactionRow(row) {
   const createdAt = row.created_at ? new Date(row.created_at) : new Date();
-  const dateKey = createdAt.toISOString().split('T')[0];
+  const dateKey = getBDDateString(createdAt);
   const timestamp = createdAt.toLocaleString('en-GB', {
+    timeZone: 'Asia/Dhaka',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -849,33 +857,36 @@ export async function confirmTransaction(txData, currentState, userId) {
       if (byId) return byId;
     }
     const cleanName = normalizeCustomerName(txData.customerName || txData.customer_name || '');
+    const cleanAddr = normalizeCustomerName(txData.address || '');
     if (!cleanName || ['walk-in customer', 'operating expense', 'wholesale supplier'].includes(cleanName.toLowerCase())) {
       return null;
     }
     const targetLower = cleanName.toLowerCase();
-    const localMatch = (currentState.customersBaki || []).find(
-      c => normalizeCustomerName(c.customerName).toLowerCase() === targetLower
-    ) || (currentState.customersBaki || []).find(
-      c =>
-        c.customerName.toLowerCase().includes(targetLower) ||
-        targetLower.includes(c.customerName.toLowerCase().split(' ')[0])
-    );
-    if (localMatch) return localMatch;
+    const addrLower = cleanAddr.toLowerCase();
+    const matchesAddress = (custAddr) => {
+      const ex = normalizeCustomerName(custAddr || '').toLowerCase();
+      if (addrLower && ex && addrLower !== ex) return false;
+      if (addrLower && !ex) return false;
+      return true;
+    };
 
-    const { data: dbMatch } = await supabase
-      .from('customers')
-      .select('*')
-      .eq('user_id', userId)
-      .ilike('name', cleanName)
-      .maybeSingle();
-    if (dbMatch) return mapCustomerRow(dbMatch);
+    const localMatch = (currentState.customersBaki || []).find(
+      c => normalizeCustomerName(c.customerName).toLowerCase() === targetLower && matchesAddress(c.address)
+    ) || (!addrLower
+      ? (currentState.customersBaki || []).find(
+          c =>
+            c.customerName.toLowerCase().includes(targetLower) ||
+            targetLower.includes(c.customerName.toLowerCase().split(' ')[0])
+        )
+      : null);
+    if (localMatch) return localMatch;
 
     const { data: allCustRows } = await supabase
       .from('customers')
       .select('*')
       .eq('user_id', userId);
     const normalizedDbMatch = (allCustRows || []).find(
-      (r) => normalizeCustomerName(r.name).toLowerCase() === targetLower
+      (r) => normalizeCustomerName(r.name).toLowerCase() === targetLower && matchesAddress(r.address)
     );
     return normalizedDbMatch ? mapCustomerRow(normalizedDbMatch) : null;
   };
@@ -1614,6 +1625,22 @@ export async function updateCustomerPhone(customerId, phone, userId, currentStat
   return freshState;
 }
 
+export async function deleteCustomerDue(customerId, userId, currentState = null) {
+  if (isDemoUser(userId)) {
+    return deleteDemoCustomerDue(customerId, currentState);
+  }
+  if (!userId || !supabase) throw new Error('Authentication required.');
+  if (!customerId) throw new Error('Customer ID is required.');
+  const { error } = await supabase
+    .from('customers')
+    .delete()
+    .eq('id', customerId)
+    .eq('user_id', userId);
+  if (error) throw error;
+  const { state: freshState } = await fetchDokanState({ id: userId, user_metadata: {} });
+  return freshState;
+}
+
 export async function addInventoryItem(itemData, userId, currentState = null) {
   if (isDemoUser(userId)) {
     return addDemoInventoryItem(itemData, currentState);
@@ -1992,6 +2019,8 @@ export async function sendAssistantChat({
       owner: resolvedOwnerName,
       owner_name: resolvedOwnerName,
     },
+    dateAnchors: getBDDateAnchors(),
+    dailyTotals: buildBDDailyTotals(currentState.transactions || [], 30),
     metricsSummary: retrieved.metricsSummary,
     inventory: (currentState.inventory || []).slice(0, 60).map(i => ({
       id: i.id,
@@ -2016,11 +2045,12 @@ export async function sendAssistantChat({
     customers: (currentState.customersBaki || []).slice(0, 60).map(c => ({
       id: c.id,
       name: c.customerName,
+      address: c.address || '',
       total_due: c.totalDue,
       phone: c.phone || '',
     })),
-    recentTransactions: (currentState.transactions || []).slice(0, 20).map(tx => ({
-      date: tx.dateKey || tx.createdAt || '',
+    recentTransactions: (currentState.transactions || []).slice(0, 45).map(tx => ({
+      date: getTxBDDateKey(tx),
       type: tx.type,
       itemName: tx.itemName || '',
       item_name: tx.itemName || '',

@@ -22,8 +22,11 @@ export function buildCustomerDirectory(duesCustomers = [], transactions = []) {
     if (!cleanName || IGNORED_CUSTOMER_NAMES.has(cleanName.toLowerCase())) return;
 
     const cleanPhone = String(phone || '').trim();
+    const cleanAddr = String(address || '').trim();
     const normPhone = cleanPhone ? normalizeBdPhone(toLocalizedDigits(cleanPhone, 'en')) : '';
-    const key = normPhone && normPhone.length >= 6 ? `p:${normPhone}` : `n:${cleanName.toLowerCase()}`;
+    const key = normPhone && normPhone.length >= 6
+      ? `p:${normPhone}:${cleanName.toLowerCase()}:${cleanAddr.toLowerCase()}`
+      : `n:${cleanName.toLowerCase()}:${cleanAddr.toLowerCase()}`;
 
     const existing = byKey.get(key);
     if (!existing) {

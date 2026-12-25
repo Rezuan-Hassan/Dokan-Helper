@@ -38,6 +38,7 @@ import {
   markBakiPaid,
   collectDuePayment,
   updateCustomerPhone,
+  deleteCustomerDue,
   updateInventoryStock,
   adjustInventoryStock,
   deleteTransactionWithRollback,
@@ -427,6 +428,18 @@ export default function App() {
     }
   };
 
+  const handleDeleteDue = async (customerId) => {
+    try {
+      const freshState = await deleteCustomerDue(customerId, user?.id, state);
+      setState({ ...freshState });
+      setSyncStatus('synced');
+      showToast(lang === 'bn' ? 'বাকি মুছে ফেলা হয়েছে' : 'Due deleted', 'success');
+    } catch (err) {
+      console.error(err);
+      showToast(lang === 'bn' ? 'বাকি মুছতে সমস্যা হয়েছে' : 'Failed to delete due', 'error');
+    }
+  };
+
   const handleUpdateStock = async (itemOrId, newStockCount, options = null) => {
     try {
       const freshState =
@@ -709,6 +722,7 @@ export default function App() {
                   onSendSms={handleSendSms}
                   onOpenBulkImporter={handleTriggerReceiptScan}
                   onUpdatePhone={handleUpdateCustomerPhone}
+                  onDeleteDue={handleDeleteDue}
                 />
               )}
 

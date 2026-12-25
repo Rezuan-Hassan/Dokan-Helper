@@ -16,7 +16,8 @@ import {
   Check,
   X,
   ShieldAlert,
-  ShieldCheck
+  ShieldCheck,
+  Trash2
 } from 'lucide-react';
 import { calculateCustomerRisk, buildBakiWhatsAppUrl, isValidBdPhone } from '../utils/bakiRisk';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -27,7 +28,7 @@ import CustomerSuggestDropdown from './CustomerSuggestDropdown';
 import CollectDueModal from './CollectDueModal';
 import { buildCustomerDirectory, findMatchingCustomers } from '../utils/customerMatch';
 
-export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone }) {
+export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone, onDeleteDue }) {
   const { t, lang } = useLanguage();
   const { td, fc, fp, fn, fd } = useLocalize();
   const { profile } = useShopProfile();
@@ -39,8 +40,11 @@ export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki
   const [filter, setFilter] = useState('unpaid'); // 'all', 'unpaid', 'paid'
   const [search, setSearch] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [confirmDeleteCust, setConfirmDeleteCust] = useState(null);
+  const [isDeletingDue, setIsDeletingDue] = useState(false);
   const [newBakiForm, setNewBakiForm] = useState({
     customerName: '',
+    address: '',
     phone: '',
     amount: '',
     itemsNote: ''
@@ -88,11 +92,12 @@ export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki
       title: `Baki: ${newBakiForm.itemsNote || 'Groceries'}`,
       amount: Number(newBakiForm.amount),
       customerName: newBakiForm.customerName.trim(),
+      address: newBakiForm.address.trim(),
       customerPhone: newBakiForm.phone.trim(),
       phone: newBakiForm.phone.trim(),
       paymentMethod: 'Baki / Credit'
     });
-    setNewBakiForm({ customerName: '', phone: '', amount: '', itemsNote: '' });
+    setNewBakiForm({ customerName: '', address: '', phone: '', amount: '', itemsNote: '' });
     setIsAddModalOpen(false);
   };
 
@@ -210,7 +215,7 @@ export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki
             const riskBadgeStyles =
               risk.level === 'High Risk'
                 ? 'bg-rose-100 text-rose-800 border-rose-200'
-                : risk.level === 'Slow Payer'
+                : risk.level === 'Medium Risk' || risk.level === 'Slow Payer'
                 ? 'bg-amber-100 text-amber-800 border-amber-200'
                 : 'bg-emerald-100 text-emerald-700 border-emerald-200';
             return (
@@ -241,16 +246,16 @@ export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki
                         >
                           {risk.level === 'High Risk' ? (
                             <AlertCircle className="w-3 h-3" />
-                          ) : risk.level === 'Slow Payer' ? (
+                          ) : risk.level === 'Medium Risk' || risk.level === 'Slow Payer' ? (
                             <ShieldAlert className="w-3 h-3" />
                           ) : (
                             <ShieldCheck className="w-3 h-3" />
                           )}
                           {risk.level === 'High Risk'
-                            ? t('dues.riskHigh')
-                            : risk.level === 'Slow Payer'
-                            ? t('dues.riskSlow')
-                            : t('dues.riskSafe')}
+                            ? lang === 'bn' ? 'উচ্চ ঝুঁকি' : 'High Risk'
+                            : risk.level === 'Medium Risk' || risk.level === 'Slow Payer'
+                            ? lang === 'bn' ? 'মাঝারি ঝুঁকি' : 'Medium Risk'
+                            : lang === 'bn' ? 'সাধারণ ঝুঁকি' : 'Normal Risk'}
                         </span>
                       )}
                     </div>
@@ -447,6 +452,17 @@ export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki
                         </button>
                       </>
                     )}
+                    {onDeleteDue && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCust(cust)}
+                        title={lang === 'bn' ? 'বাকি মুছুন' : 'Delete due'}
+                        aria-label={lang === 'bn' ? 'বাকি মুছুন' : 'Delete due'}
+                        className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -592,6 +608,19 @@ export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki
               </div>
 
               <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  {lang === 'bn' ? 'পিতার নাম / ঠিকানা (ঐচ্ছিক)' : "Father's Name / Address (Optional)"}
+                </label>
+                <input
+                  type="text"
+                  placeholder={lang === 'bn' ? 'যেমন: পিতা: করিম, বাজার রোড' : 'e.g., S/O Karim, Bazar Road'}
+                  value={newBakiForm.address}
+                  onChange={(e) => setNewBakiForm({ ...newBakiForm, address: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-[#10B981]"
+                />
+              </div>
+
+              <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">{t('dues.itemsNoteLabel')}</label>
                 <input
                   type="text"
@@ -622,6 +651,59 @@ export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki
           </div>
         </div>
       )}
+      {/* Delete Due Confirmation Modal */}
+      {confirmDeleteCust && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-[#E8EFEC] space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-bold text-slate-900 text-sm">
+                  {lang === 'bn'
+                    ? `${td(confirmDeleteCust.customerName)}-এর বাকির হিসাব মুছে ফেলবেন?`
+                    : `Delete due record for ${confirmDeleteCust.customerName}?`}
+                </h4>
+                <p className="text-xs text-slate-500 mt-1">
+                  {fc(confirmDeleteCust.totalDue)}
+                  {confirmDeleteCust.address ? ` · ${td(confirmDeleteCust.address)}` : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={isDeletingDue}
+                onClick={() => setConfirmDeleteCust(null)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800"
+              >
+                {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingDue}
+                onClick={async () => {
+                  if (!onDeleteDue || isDeletingDue) return;
+                  setIsDeletingDue(true);
+                  try {
+                    await onDeleteDue(confirmDeleteCust.id);
+                    setConfirmDeleteCust(null);
+                  } finally {
+                    setIsDeletingDue(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition"
+              >
+                {isDeletingDue
+                  ? lang === 'bn' ? 'মুছছে...' : 'Deleting...'
+                  : lang === 'bn' ? 'মুছে ফেলুন' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Collect Due Payment Modal */}
       {collectingCustomer && (
         <CollectDueModal

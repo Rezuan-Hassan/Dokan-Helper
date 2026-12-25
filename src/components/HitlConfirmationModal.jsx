@@ -169,7 +169,7 @@ export default function HitlConfirmationModal({
     Number(formData.due_amount) > 0 &&
     matchedCustomerObj &&
     customerRisk &&
-    (customerRisk.level === 'High Risk' || customerRisk.level === 'Slow Payer' || Number(matchedCustomerObj.totalDue) > 0);
+    (customerRisk.level === 'High Risk' || customerRisk.level === 'Medium Risk' || Number(matchedCustomerObj.totalDue) > 0);
 
   const hasMissingSalePrice =
     (formData.type === 'sale' || formData.type === 'baki_add') &&

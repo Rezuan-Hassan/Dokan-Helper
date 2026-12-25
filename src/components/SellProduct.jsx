@@ -339,6 +339,7 @@ export default function SellProduct({
         payment_method: effectivePaymentMethod,
         customerName: cleanName || 'Walk-in Customer',
         customerPhone: isValidBdPhone(normalizedPhone) ? normalizedPhone : undefined,
+        address: customerNote.trim() || undefined,
         note: customerNote.trim() || undefined,
       };
 

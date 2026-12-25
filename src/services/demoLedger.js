@@ -90,14 +90,23 @@ export function confirmDemoTransaction(txData, currentState) {
     ? items.map((it) => `${it.item_name} (${it.quantity} ${it.unit})`).join(', ')
     : (txData.itemName || txData.matchedItem || txData.title || 'Transaction');
 
-  const findCustIdx = (name) => {
+  const findCustIdx = (name, address = '') => {
     if (txData.matchedCustomerId) {
       const idx = state.customersBaki.findIndex((c) => c.id === txData.matchedCustomerId);
       if (idx >= 0) return idx;
     }
     const clean = normName(name).toLowerCase();
+    const cleanAddr = normName(address).toLowerCase();
     if (!clean || ['walk-in customer', 'operating expense', 'wholesale supplier'].includes(clean)) return -1;
-    return state.customersBaki.findIndex((c) => normName(c.customerName).toLowerCase() === clean);
+    return state.customersBaki.findIndex((c) => {
+      const sameName = normName(c.customerName).toLowerCase() === clean;
+      if (!sameName) return false;
+      const existingAddr = normName(c.address || '').toLowerCase();
+      // Same name with different non-empty Father's Name / Address = different customer!
+      if (cleanAddr && existingAddr && cleanAddr !== existingAddr) return false;
+      if (cleanAddr && !existingAddr) return false;
+      return true;
+    });
   };
 
   let newTx = null;
@@ -222,11 +231,12 @@ export function confirmDemoTransaction(txData, currentState) {
     const normalizedPhone = normalizeBdPhone(txData.customerPhone || txData.customer_phone || txData.phone || '');
 
     if (dueAmount > 0 && isNamed) {
-      const idx = findCustIdx(rawCustName);
+      const idx = findCustIdx(rawCustName, txData.address || '');
       if (idx >= 0) {
         const existing = { ...state.customersBaki[idx] };
         existing.totalDue = Math.max(0, round2((Number(existing.totalDue) || 0) + dueAmount));
         existing.phone = normalizedPhone || existing.phone || '';
+        existing.address = normName(txData.address || '') || existing.address || '';
         existing.itemsNote = itemSummary || existing.itemsNote;
         existing.status = 'unpaid';
         existing.lastTransactionDate = getDhakaTodayKey();
@@ -603,6 +613,14 @@ export function updateDemoCustomerPhone(customerId, phone, currentState) {
       phone: normalizeBdPhone(phone) || '',
     };
   }
+  return saveDemoState(state);
+}
+
+export function deleteDemoCustomerDue(customerId, currentState) {
+  const state = {
+    ...currentState,
+    customersBaki: (currentState?.customersBaki || []).filter((c) => c.id !== customerId),
+  };
   return saveDemoState(state);
 }
 

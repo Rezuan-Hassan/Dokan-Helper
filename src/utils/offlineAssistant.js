@@ -25,24 +25,14 @@ function fmtMoney(amount, useBn) {
   return useBn ? `৳${toBnDigits(formatted)}` : `৳${formatted}`;
 }
 
+import { getBDDateString, getBDDateOffset, getTxBDDateKey } from './bdDate';
+
 function getTodayKey() {
-  try {
-    return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
-  } catch {
-    return new Date().toISOString().split('T')[0];
-  }
+  return getBDDateString(new Date());
 }
 
 function getTxDateKey(tx) {
-  if (tx?.dateKey) return tx.dateKey;
-  if (tx?.createdAt) {
-    try {
-      return new Date(tx.createdAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
-    } catch {
-      return String(tx.createdAt).split('T')[0];
-    }
-  }
-  return '';
+  return getTxBDDateKey(tx);
 }
 
 function hasBanglaScript(text = '') {
@@ -119,6 +109,32 @@ export function generateSmartOfflineAnswer(question = '', state = {}, lang = 'en
     const timePart = timeStr ? `[${timeStr}] ` : '';
     return `• ${timePart}**${typeLabel(tx)}**: ${item} — **${amt}** (${custLabel(tx)})`;
   };
+
+  // 1a. Past date queries ("yesterday" / "গতকাল" / "gotokal" / "2 days ago" / "২ দিন আগে")
+  if (/(yesterday|gotokal|গতকাল|গত কাল|আগের দিন|2 days ago|২ দিন আগে|দুই দিন আগে|পরশু|porshu)/i.test(lower)) {
+    const isTwoDays = /(2 days ago|২ দিন আগে|দুই দিন আগে|পরশু|porshu)/i.test(lower);
+    const targetKey = getBDDateOffset(isTwoDays ? -2 : -1);
+    const targetLabelBn = isTwoDays ? `২ দিন আগে (${toBnDigits(targetKey)})` : `গতকাল (${toBnDigits(targetKey)})`;
+    const targetLabelEn = isTwoDays ? `2 days ago (${targetKey})` : `Yesterday (${targetKey})`;
+    const dayTxs = transactions.filter((tx) => tx && getTxDateKey(tx) === targetKey);
+    if (dayTxs.length === 0) {
+      return {
+        modelUsed: useBn ? 'অফলাইন সহায়ক' : 'Offline Assistant',
+        reply: useBn
+          ? `${targetLabelBn}-এ কোনো লেনদেন পাওয়া যায়নি (৳০)।`
+          : `No transactions were recorded on ${targetLabelEn} (৳0).`,
+      };
+    }
+    const daySales = dayTxs.filter((t) => t.type === 'sale' || t.type === 'baki').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const dayExp = dayTxs.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const header = useBn
+      ? `${targetLabelBn}-এর হিসাব: বিক্রি ${fmtMoney(daySales, true)}, খরচ ${fmtMoney(dayExp, true)} (${toBnDigits(dayTxs.length)}টি লেনদেন):`
+      : `${targetLabelEn} summary: Sales ${fmtMoney(daySales, false)}, Expenses ${fmtMoney(dayExp, false)} (${dayTxs.length} transactions):`;
+    return {
+      modelUsed: useBn ? 'অফলাইন সহায়ক' : 'Offline Assistant',
+      reply: `${header}\n${dayTxs.slice(0, 12).map(txLine).join('\n')}`,
+    };
+  }
 
   // 1. Today's transactions / history (including common typos like "transistion", "tranzaction")
   if (/(transact|transist|tranzact|history|list|hisab|ki ki|লেনদেন|হিসাব|তালিকা|কী কী)/i.test(lower)) {

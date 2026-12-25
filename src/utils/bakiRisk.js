@@ -125,44 +125,46 @@ export function calculateCustomerRisk(customer, transactions = []) {
   const formattedDue = `৳${Math.round(totalDue).toLocaleString('en-IN')}`;
   const dayLabel = daysPending === 1 ? '1 day' : `${daysPending} days`;
 
-  if (
-    (totalDue >= 1000 && (daysPending >= 14 || paymentRatio < 0.25)) ||
-    (daysPending >= 21 && totalDue > 0)
-  ) {
+  // Standardized risk thresholds:
+  // < 500 -> Normal Risk | 500..999 -> Medium Risk | >= 1000 -> High Risk
+  if (totalDue >= 1000) {
     return {
       level: 'High Risk',
       label: 'High Risk',
+      labelBn: 'উচ্চ ঝুঁকি',
       daysPending,
       paymentRatio,
       reason:
         daysPending > 0
           ? `${formattedDue} pending for ${dayLabel}`
-          : `${formattedDue} due with low repayment ratio`,
+          : `${formattedDue} high outstanding due`,
     };
   }
 
-  if (totalDue > 0 && (daysPending >= 7 || totalDue >= 500)) {
+  if (totalDue >= 500) {
     return {
-      level: 'Slow Payer',
-      label: 'Slow Payer',
+      level: 'Medium Risk',
+      label: 'Medium Risk',
+      labelBn: 'মাঝারি ঝুঁকি',
       daysPending,
       paymentRatio,
       reason:
         daysPending > 0
           ? `${formattedDue} pending for ${dayLabel}`
-          : `${formattedDue} pending`,
+          : `${formattedDue} medium due balance`,
     };
   }
 
   return {
-    level: 'Safe',
-    label: 'Safe',
+    level: 'Normal Risk',
+    label: 'Normal Risk',
+    labelBn: 'সাধারণ ঝুঁকি',
     daysPending,
     paymentRatio,
     reason:
       daysPending > 0
         ? `${formattedDue} active (${dayLabel})`
-        : `${formattedDue} recent due`,
+        : `${formattedDue} normal due`,
   };
 }
 

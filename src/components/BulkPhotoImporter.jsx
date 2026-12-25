@@ -153,11 +153,35 @@ export default function BulkPhotoImporter({
       setDetectedMode(mode);
       setSummary(result.summary || '');
 
-      const mappedRows = (result.rows || []).map((row, idx) => ({
-        ...row,
-        _uid: `scan_${Date.now()}_${idx}`,
-        _checked: row.confidence !== 'low',
-      }));
+      const mappedRows = (result.rows || []).map((row, idx) => {
+        const qty = Number(row.quantity) || 0;
+        const bp = Number(row.buy_price) || 0;
+        const up = Number(row.unit_price) || 0;
+        let lineTotal = Number(row.line_total) || 0;
+        let derivedBuyPrice = bp;
+        let saleAmt = Number(row.amount) || 0;
+
+        if (mode === 'wholesale_memo') {
+          if (lineTotal <= 0 && qty > 0 && bp > 0) {
+            lineTotal = Math.round(qty * bp * 100) / 100;
+          } else if (derivedBuyPrice <= 0 && qty > 0 && lineTotal > 0) {
+            derivedBuyPrice = Math.round((lineTotal / qty) * 100) / 100;
+          }
+        } else if (mode === 'sales_sheet') {
+          if (saleAmt <= 0 && qty > 0 && up > 0) {
+            saleAmt = Math.round(qty * up * 100) / 100;
+          }
+        }
+
+        return {
+          ...row,
+          buy_price: derivedBuyPrice,
+          line_total: lineTotal,
+          amount: saleAmt || row.amount,
+          _uid: `scan_${Date.now()}_${idx}`,
+          _checked: row.confidence !== 'low',
+        };
+      });
 
       setRows(mappedRows);
       setStep('review');
@@ -243,11 +267,20 @@ export default function BulkPhotoImporter({
         if (row._uid !== uid) return row;
         const updated = { ...row, [field]: value };
         if (activeMode === 'wholesale_memo') {
+          const q = Number(updated.quantity) || 0;
+          const bp = Number(updated.buy_price) || 0;
+          const lt = Number(updated.line_total) || 0;
           if (field === 'quantity' || field === 'buy_price') {
+            updated.line_total = Math.round(q * bp * 100) / 100;
+          } else if (field === 'line_total' && q > 0 && lt >= 0) {
+            updated.buy_price = Math.round((lt / q) * 100) / 100;
+          }
+        } else if (activeMode === 'sales_sheet') {
+          if (field === 'quantity' || field === 'unit_price') {
             const q = Number(updated.quantity) || 0;
-            const bp = Number(updated.buy_price) || 0;
-            if (bp > 0) {
-              updated.line_total = Math.round(q * bp);
+            const up = Number(updated.unit_price) || 0;
+            if (up > 0) {
+              updated.amount = Math.round(q * up * 100) / 100;
             }
           }
         }

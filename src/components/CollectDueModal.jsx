@@ -259,6 +259,11 @@ export default function CollectDueModal({
                   <User className="w-3.5 h-3.5 text-[#10B981] shrink-0" />
                   <span className="truncate">{td(customer.customerName)}</span>
                 </div>
+                {customer.address && (
+                  <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                    {td(customer.address)}
+                  </div>
+                )}
                 {customer.phone && (
                   <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
                     <Phone className="w-3 h-3 text-slate-400 shrink-0" />

@@ -39,6 +39,7 @@ import {
   resolveShopWhatsApp,
 } from '../utils/whatsapp';
 import { ProductBadgeIcon, getTransactionIconMeta } from '../utils/productIconMapper';
+import { getBDDateString } from '../utils/bdDate';
 import AnimatedAmount from './AnimatedAmount';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
 import DailyClosingModal from './DailyClosingModal';
@@ -71,7 +72,7 @@ export default function DashboardView({
   onNotify,
 }) {
   const { t, lang } = useLanguage();
-  const { td, tp, fc, fn, fnum, fd, lu, lc } = useLocalize();
+  const { td, tp, fc, fq, fn, fnum, fd, lu, lc } = useLocalize();
   const { profile, loadingProfile } = useShopProfile();
   const [chartType, setChartType] = useState('area');
   const [productSearch, setProductSearch] = useState('');
@@ -357,6 +358,8 @@ export default function DashboardView({
             type="button"
             onClick={() => {
               const shopName = td(profile?.shop_name || state?.shopInfo?.name || t('appName'));
+              const todayBd = getBDDateString(new Date());
+              const todayDisplay = lang === 'bn' ? fn(todayBd) : todayBd;
               const lowList = inventoryAlerts
                 .slice(0, 5)
                 .map((it) => `• ${tp(it)} (${fq(it.stock, it.unit)})`)
@@ -364,7 +367,7 @@ export default function DashboardView({
               const msg =
                 lang === 'bn'
                   ? [
-                      `📊 *${shopName}* — আজকের সারসংক্ষেপ`,
+                      `📊 *${shopName}* — আজকের সারসংক্ষেপ (${todayDisplay})`,
                       `• মোট বিক্রি: ${fc(todaySales)}`,
                       `• মোট খরচ: ${fc(todayExpenses)}`,
                       `• নিট লাভ: ${fc(todayNetProfit)}`,
@@ -374,7 +377,7 @@ export default function DashboardView({
                       .filter(Boolean)
                       .join('\n')
                   : [
-                      `📊 *${shopName}* — Shop Summary`,
+                      `📊 *${shopName}* — Daily Summary (${todayDisplay})`,
                       `• Today's Sales: ${fc(todaySales)}`,
                       `• Today's Expenses: ${fc(todayExpenses)}`,
                       `• Net Profit: ${fc(todayNetProfit)}`,

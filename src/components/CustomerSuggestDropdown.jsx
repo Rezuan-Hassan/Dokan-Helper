@@ -43,6 +43,11 @@ export default function CustomerSuggestDropdown({
                 <User className="w-3 h-3 text-[#10B981] shrink-0" />
                 <span className="truncate">{td(cust.name)}</span>
               </div>
+              {cust.address && (
+                <div className="text-[10px] text-slate-500 truncate mt-0.5 pl-4">
+                  {td(cust.address)}
+                </div>
+              )}
               {cust.phone && (
                 <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
                   <Phone className="w-2.5 h-2.5 text-slate-400 shrink-0" />

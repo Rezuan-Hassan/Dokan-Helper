@@ -226,7 +226,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
     dueAmount > 0 &&
     matchedCustomerObj &&
     customerRisk &&
-    (customerRisk.level === 'High Risk' || customerRisk.level === 'Slow Payer' || Number(matchedCustomerObj.totalDue) > 0);
+    (customerRisk.level === 'High Risk' || customerRisk.level === 'Medium Risk' || Number(matchedCustomerObj.totalDue) > 0);
 
   const typeLabels = {
     sale: t('hitl.typeSale'),
@@ -359,7 +359,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
               level:
                 customerRisk.level === 'High Risk'
                   ? t('dues.riskHigh')
-                  : customerRisk.level === 'Slow Payer'
+                  : customerRisk.level === 'Medium Risk'
                   ? t('dues.riskSlow')
                   : t('dues.riskSafe'),
               name: matchedCustomerObj.customerName,

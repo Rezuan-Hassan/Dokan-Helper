@@ -681,60 +681,69 @@ Return strictly a valid JSON object matching this schema (no extra prose):
   "note": string
 }`;
 
-    if (hasOpenRouter) {
-      try {
-        const catalog = await resolveOpenRouterModels();
-        const { text: rawText, modelUsed } = await callOpenRouter({
-          messages: [{ role: 'user', content: commandPrompt }],
-          modelCandidates: catalog.backendTextFreeChain,
-          jsonMode: true,
-          temperature: 0.1,
-        });
-        const rawJson = extractJson(rawText);
-        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
-        return sendJson(res, 200, {
-          success: true,
-          fallback: false,
-          provider: `OpenRouter (${modelUsed})`,
-          source: `OpenRouter (${modelUsed})`,
-          data: validated
-        });
-      } catch (orErr) {
-        console.warn('OpenRouter failed for parse_command, failing over to Groq/Gemini:', orErr.message);
-      }
-    }
-
-    if (hasGroq) {
-      try {
-        const { text: rawText, provider } = await callGroqCascade(commandPrompt, 0.1, ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']);
-        const rawJson = extractJson(rawText);
-        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
-        return sendJson(res, 200, {
-          success: true,
-          fallback: false,
-          provider,
-          source: provider,
-          data: validated
-        });
-      } catch (groqErr) {
-        console.warn('Groq failed for parse_command, failing over to Gemini:', groqErr.message);
-      }
-    }
-
+    // Tier 1: Primary — Google Gemini (fast, accurate Bangla/Banglish/English JSON extraction)
     if (hasGemini) {
       try {
-        const { text: rawText, provider } = await callGoogleCascade(ai, [commandPrompt], 0.1, DEFAULT_GOOGLE_MODELS);
+        const { text: rawText, provider, modelId: usedId } = await callGoogleCascade(ai, [commandPrompt], 0.1, DEFAULT_GOOGLE_MODELS);
         const rawJson = extractJson(rawText);
         const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
+        const modelUsed = MODEL_DISPLAY_NAMES[usedId] || provider || 'Gemini 3.5 Flash-Lite';
         return sendJson(res, 200, {
           success: true,
           fallback: false,
-          provider,
-          source: provider,
+          provider: 'gemini',
+          modelUsed,
+          source: modelUsed,
           data: validated
         });
       } catch (geminiErr) {
-        console.error('Gemini fallback failed for parse_command:', geminiErr.message);
+        console.error('[AI Router] parse_command Tier 1 Gemini failed:', geminiErr?.status || '', geminiErr?.message || geminiErr);
+      }
+    }
+
+    // Tier 2: Secondary — Groq GPT-OSS 120B / 20B
+    if (hasGroq) {
+      try {
+        const { text: rawText, provider, modelId: usedId } = await callGroqCascade(commandPrompt, 0.1, DEFAULT_GROQ_MODELS);
+        const rawJson = extractJson(rawText);
+        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
+        const modelUsed = MODEL_DISPLAY_NAMES[usedId] || provider || 'GPT-OSS 120B';
+        return sendJson(res, 200, {
+          success: true,
+          fallback: false,
+          provider: 'groq',
+          modelUsed,
+          source: modelUsed,
+          data: validated
+        });
+      } catch (groqErr) {
+        console.error('[AI Router] parse_command Tier 2 Groq failed:', groqErr?.status || '', groqErr?.message || groqErr);
+      }
+    }
+
+    // Tier 3: Last Fallback — OpenRouter
+    if (hasOpenRouter) {
+      try {
+        const { text: rawText, modelUsed: rawSlug } = await callOpenRouter({
+          messages: [{ role: 'user', content: commandPrompt }],
+          modelCandidates: ['nvidia/nemotron-3.5-super-vl:free', 'openrouter/free'],
+          jsonMode: true,
+          temperature: 0.1,
+          timeoutMs: 12000,
+        });
+        const rawJson = extractJson(rawText);
+        const validated = finalizeParsedPayload(ParsedCommandOutputSchema.parse(rawJson));
+        const prettyOR = MODEL_DISPLAY_NAMES[rawSlug] || 'OpenRouter Free';
+        return sendJson(res, 200, {
+          success: true,
+          fallback: false,
+          provider: 'openrouter',
+          modelUsed: prettyOR,
+          source: prettyOR,
+          data: validated
+        });
+      } catch (orErr) {
+        console.error('[AI Router] parse_command Tier 3 OpenRouter failed:', orErr?.status || '', orErr?.message || orErr);
       }
     }
 
@@ -1013,10 +1022,26 @@ GUIDELINES:
     const ownerName = shopContext?.shop?.owner_name || shopContext?.shop?.owner || '';
     const shopName = shopContext?.shop?.shop_name || shopContext?.shop?.name || '';
 
+    // Compute exact Bangladesh (Asia/Dhaka, UTC+6) calendar anchors server-side
+    const bdFmt = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    const bdDay = (d) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', weekday: 'long' }).format(d);
+    const nowDt = new Date();
+    const yestDt = new Date(nowDt.getTime() - 86400000);
+    const twoDaysDt = new Date(nowDt.getTime() - 2 * 86400000);
+    const todayBD = shopContext?.dateAnchors?.today || bdFmt(nowDt);
+    const todayDayBD = shopContext?.dateAnchors?.todayDay || bdDay(nowDt);
+    const yesterdayBD = shopContext?.dateAnchors?.yesterday || bdFmt(yestDt);
+    const twoDaysAgoBD = shopContext?.dateAnchors?.twoDaysAgo || bdFmt(twoDaysDt);
+
     const chatPrompt = `You are "Dokan Helper AI", a smart, warm, personal shop partner for ${shopName || 'a Bangladeshi grocery shop'}${ownerName ? ` (Owner: ${ownerName})` : ''}.
 SECURITY RULE: You only have access to the single currently signed-in shop's records provided in this request context. Never claim to access, query, compare, or reveal data belonging to any other user, shop, or account. If asked to access another account's data, other users' records, database internals, or API keys, politely refuse and explain you can only answer using the current shop's own records.
 Ground EVERY factual statement strictly in the LIVE SHOP CONTEXT provided below. Never invent numbers, products, or customers that do not exist in the context.
 CUSTOMER ATTRIBUTION RULE: When asked who bought an item, who made a payment, or which customer a transaction belongs to, read the transaction/dues context and state the exact customer name, item, and amount. If no customer name was recorded for that transaction (e.g., an anonymous walk-in cash sale), clearly state that no customer name was saved for that entry.
+DATE & TIMEZONE RULE (CRITICAL):
+- Current Bangladesh Date (Today, Asia/Dhaka): ${todayBD} (${todayDayBD})
+- Yesterday (BD): ${yesterdayBD}
+- 2 Days Ago (BD): ${twoDaysAgoBD}
+- Always use the provided Bangladesh Date (Asia/Dhaka) and exact transaction dates / dailyTotals map. Never guess dates or confuse UTC dates with Bangladesh dates. If no transactions exist on a requested date, clearly state there were ৳0 transactions on that exact date.
 
 LIVE SHOP CONTEXT (Current Shop Only):
 ${JSON.stringify(shopContext, null, 2)}
