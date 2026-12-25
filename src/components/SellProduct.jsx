@@ -349,7 +349,20 @@ export default function SellProduct({
       }
 
       setSaleReceipt({
-        transaction: res?.transaction || null,
+        transaction: res?.transaction || {
+          id: `POS-${Date.now().toString().slice(-6)}`,
+          type: txPayload.type,
+          items: billSummary.items,
+          discount: billSummary.discount,
+          amount: grandTotal,
+          paid_amount: recordedPaidAmount,
+          due_amount: dueAmount,
+          paymentMethod: effectivePaymentMethod,
+          customer: cleanName || 'Walk-in Customer',
+          customerPhone: isValidBdPhone(normalizedPhone) ? normalizedPhone : '',
+          address: customerNote.trim() || '',
+          createdAt: new Date().toISOString(),
+        },
         items: billSummary.items,
         grandTotal,
         paidEntered: parsedPaidEntered,
@@ -358,6 +371,7 @@ export default function SellProduct({
         changeAmount,
         paymentMethod: effectivePaymentMethod,
         customerName: cleanName || '',
+        customerAddress: customerNote.trim() || '',
         customerPhone: isValidBdPhone(normalizedPhone) ? normalizedPhone : '',
       });
 
@@ -381,37 +395,53 @@ export default function SellProduct({
     }
   };
 
+  // ALWAYS generate WhatsApp Cash Memo strictly in Bangla (even if UI is English)
   const handleSendWhatsAppReceipt = () => {
     if (!saleReceipt) return;
-    const shopName = td(profile?.shop_name || state?.shopInfo?.name || t('appName'));
-    const bkash = fp(profile?.bkash_number || '');
-    const nagad = fp(profile?.nagad_number || '');
-    const custLabel = saleReceipt.customerName
-      ? td(saleReceipt.customerName)
-      : t('sell.walkInCustomer');
+    const toBnDigits = (v) =>
+      String(v ?? '').replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] || d);
+    const shopName = profile?.shop_name || state?.shopInfo?.name || 'দোকান হেল্পার';
+    const bkash = profile?.bkash_number ? toBnDigits(profile.bkash_number) : '';
+    const nagad = profile?.nagad_number ? toBnDigits(profile.nagad_number) : '';
+    const custLabel = saleReceipt.customerName || 'নগদ ক্রেতা';
+    const waDate = toBnDigits(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Dhaka',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }).format(new Date())
+    );
 
     const itemLines = (saleReceipt.items || [])
-      .map(
-        (it, idx) =>
-          `${fn(idx + 1)}. ${tp(it)} (${fq(it.quantity, it.unit)}) — ${fc(it.line_total)}`
-      )
+      .map((it) => {
+        const name = it.name_bn || it.item_name || it.name || 'পণ্য';
+        const qty = toBnDigits(it.quantity ?? 1);
+        const total = toBnDigits(Math.round(Number(it.line_total || 0)).toLocaleString('en-IN'));
+        return `• ${name} × ${qty} = ৳${total}`;
+      })
       .join('\n');
 
     const lines = [
-      `🧾 *${shopName}* — ${t('memo.title')}`,
-      `${t('memo.customer')}: ${custLabel}`,
-      `----------------------------`,
+      `🧾 *ক্যাশ মেমো — ${shopName}*`,
+      `📅 তারিখ: ${waDate}`,
+      `👤 ক্রেতা: ${custLabel}`,
+      saleReceipt.customerAddress ? `📍 ${saleReceipt.customerAddress}` : null,
+      `────────────────`,
       itemLines,
-      `----------------------------`,
-      `${t('sell.grandTotal')}: ${fc(saleReceipt.grandTotal)}`,
-      `${t('sell.paidAmount')}: ${fc(saleReceipt.recordedPaid)}`,
+      `────────────────`,
+      `💰 মোট বিল: ৳${toBnDigits(Math.round(Number(saleReceipt.grandTotal || 0)).toLocaleString('en-IN'))}`,
+      `✅ জমা: ৳${toBnDigits(Math.round(Number(saleReceipt.recordedPaid || 0)).toLocaleString('en-IN'))}`,
       saleReceipt.dueAmount > 0
-        ? `${t('sell.remainingDueStatus')}: ${fc(saleReceipt.dueAmount)}`
-        : `${t('sell.fullyPaidStatus')} ✅`,
-      bkash ? `${lang === 'bn' ? 'বিকাশ' : 'bKash'}: ${bkash}` : null,
-      nagad ? `${lang === 'bn' ? 'নগদ' : 'Nagad'}: ${nagad}` : null,
+        ? `📌 বাকি: ৳${toBnDigits(Math.round(Number(saleReceipt.dueAmount || 0)).toLocaleString('en-IN'))}`
+        : null,
+      bkash ? `বিকাশ: ${bkash}` : null,
+      nagad ? `নগদ: ${nagad}` : null,
       ``,
-      t('memo.poweredBy'),
+      `ধন্যবাদ, আবার আসবেন!`,
     ]
       .filter((l) => l !== null)
       .join('\n');
@@ -421,6 +451,11 @@ export default function SellProduct({
   };
 
   const isDueSale = dueAmount > 0;
+  const latestSaleTx =
+    saleReceipt?.transaction ||
+    (Array.isArray(state?.transactions)
+      ? state.transactions.find((tx) => tx && ['sale', 'baki'].includes(tx.type))
+      : null);
 
   return (
     <div className="space-y-5 pb-24 lg:pb-8">
@@ -435,6 +470,17 @@ export default function SellProduct({
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">{t('sell.subtitle')}</p>
         </div>
+
+        {latestSaleTx && onViewCashMemo && (
+          <button
+            type="button"
+            onClick={() => onViewCashMemo(latestSaleTx)}
+            className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-[#E2EBE7] hover:border-emerald-300 text-[#054437] text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+          >
+            <Receipt className="w-4 h-4 text-[#10B981]" />
+            <span>{lang === 'bn' ? 'ক্যাশ মেমো' : 'Cash Memo'}</span>
+          </button>
+        )}
       </div>
 
       {/* Post-Sale Success Card */}

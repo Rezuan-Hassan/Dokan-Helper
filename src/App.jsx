@@ -522,10 +522,6 @@ export default function App() {
     }
   };
 
-  const handleSendSms = (customer) => {
-    showToast(`📱 SMS reminder queued for ${customer.customerName} (${formatTaka(customer.totalDue)})`, 'info');
-  };
-
   // PUBLIC & AUTHENTICATED ROUTE: /docs is always accessible
   if (currentTab === 'docs') {
     return (
@@ -641,8 +637,11 @@ export default function App() {
 
         {/* Content Container (generous mobile bottom clearance so floating helper never blocks Quick Sell tiles) */}
         <main className="flex-1 p-3 pb-28 sm:p-6 sm:pb-24 lg:p-8 lg:pb-24 space-y-5 sm:space-y-6 max-w-7xl w-full min-w-0 mx-auto overflow-x-hidden">
-          {/* AI Command Bar (hidden on full-page Smart Assistant & Sell Product POS tabs) */}
-          {currentTab !== 'ai-assistant' && currentTab !== 'sell' && (
+          {/* AI Command Bar (shown only on Home/Dashboard, Inventory, and Dues — hidden on Shop Helper, Sell POS, History & Summary) */}
+          {currentTab !== 'ai-assistant' &&
+            currentTab !== 'sell' &&
+            currentTab !== 'transactions' &&
+            currentTab !== 'revenue' && (
             <section>
               <CommandBar
                 onCommandSubmit={handleCommandSubmit}
@@ -719,7 +718,6 @@ export default function App() {
                   onMarkPaid={handleMarkPaid}
                   onCollectDue={handleCollectDue}
                   onAddNewBaki={handleAddNewBaki}
-                  onSendSms={handleSendSms}
                   onOpenBulkImporter={handleTriggerReceiptScan}
                   onUpdatePhone={handleUpdateCustomerPhone}
                   onDeleteDue={handleDeleteDue}
@@ -785,11 +783,22 @@ export default function App() {
         isDemoMode={isDemoMode}
       />
 
-      {/* Floating Bottom-Right AI Helper (auto-hidden on Shop Helper page or when any modal is open) */}
+      {/* Floating Bottom-Right In-Page Mini Chat Helper (synced to Shop Helper history; hidden on Shop Helper page or when any modal is open) */}
       <FloatingAiHelper
         currentTab={currentTab}
         isModalOpen={isHitlModalOpen || isBulkImporterOpen || Boolean(cashMemoTx) || showIosGuide}
-        onOpenAssistant={() => handleTabChange('ai-assistant')}
+        user={user}
+        state={state}
+        onExecuteAction={async (txData) => {
+          const res = await confirmTransaction(txData, state, user?.id);
+          setState({ ...res.state });
+          setSyncStatus('synced');
+          const memoExtra =
+            res.transaction && ['sale', 'baki', 'baki_payment'].includes(res.transaction.type)
+              ? { actionLabel: t('toast.viewCashMemo'), onAction: () => setCashMemoTx(res.transaction) }
+              : {};
+          showToast(res.message, 'success', memoExtra);
+        }}
       />
 
       {/* iOS Safari Add-to-Home-Screen 2-Step Guide Modal */}

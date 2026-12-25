@@ -92,30 +92,15 @@ export default function Header({
           <h1 className="text-xs sm:text-base font-bold text-white tracking-tight truncate">
             {greetingText}
           </h1>
-          <span
-            className={`sm:hidden w-2 h-2 rounded-full shrink-0 ${
-              isSynced ? 'bg-emerald-400' : 'bg-amber-300'
-            } ${justSaved ? 'animate-saved-pulse' : ''}`}
-            aria-label={isSynced ? t('syncedWithCloud') : t('offlineCache')}
-          />
-          <span
-            className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition-all duration-200 ${
-              isSynced
-                ? 'text-emerald-200 bg-white/10 border-white/15'
-                : 'text-amber-200 bg-amber-500/20 border-amber-300/30'
-            }`}
-          >
-            {isSynced ? (
-              <span
-                className={`w-2 h-2 rounded-full bg-emerald-400 shrink-0 ${
-                  justSaved ? 'animate-saved-pulse' : ''
-                }`}
-              />
-            ) : (
+          {!isSynced && (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border text-amber-200 bg-amber-500/20 border-amber-300/30 shrink-0"
+              title={t('offlineCache')}
+            >
               <CloudOff className="w-3 h-3 text-amber-300" />
-            )}
-            <span>{isSynced ? t('syncedWithCloud') : t('offlineCache')}</span>
-          </span>
+              <span className="hidden sm:inline">{t('offlineCache')}</span>
+            </span>
+          )}
         </div>
       </div>
 
@@ -302,20 +287,6 @@ export default function Header({
                 <Settings className="w-3.5 h-3.5" />
                 <span>{t('nav.shopProfile')}</span>
               </button>
-              {(onOpenDocs || onNavigateTab) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    if (onOpenDocs) onOpenDocs();
-                    else onNavigateTab?.('docs');
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-emerald-50 hover:text-[#059669] font-semibold transition"
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>{lang === 'bn' ? 'সিস্টেম ডক্স' : 'System Docs'}</span>
-                </button>
-              )}
               {isDemoMode && onResetDemo && (
                 <button
                   type="button"

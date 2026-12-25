@@ -3,7 +3,6 @@ import {
   BookOpen, 
   CheckCircle, 
   Phone, 
-  Send, 
   UserPlus, 
   Calendar, 
   AlertCircle,
@@ -28,7 +27,7 @@ import CustomerSuggestDropdown from './CustomerSuggestDropdown';
 import CollectDueModal from './CollectDueModal';
 import { buildCustomerDirectory, findMatchingCustomers } from '../utils/customerMatch';
 
-export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki, onSendSms, onOpenBulkImporter, onUpdatePhone, onDeleteDue }) {
+export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki, onOpenBulkImporter, onUpdatePhone, onDeleteDue }) {
   const { t, lang } = useLanguage();
   const { td, fc, fp, fn, fd } = useLocalize();
   const { profile } = useShopProfile();
@@ -431,14 +430,6 @@ export default function BakiView({ state, onMarkPaid, onCollectDue, onAddNewBaki
                         >
                           <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
                           <span>{t('dues.remindWhatsapp')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onSendSms(cust)}
-                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition flex items-center gap-1"
-                        >
-                          <Send className="w-3 h-3 text-slate-500" />
-                          <span>{t('dues.smsBtn')}</span>
                         </button>
                         <button
                           type="button"

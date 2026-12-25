@@ -41,6 +41,7 @@ export async function downloadMemoAsPng({
   dateTime,
   customerLabel,
   customerName,
+  customerAddress,
   customerPhone,
   stampText,
   stampType = 'paid', // 'paid' | 'partial' | 'due'
@@ -70,7 +71,7 @@ export async function downloadMemoAsPng({
 
   // Pre-calculate dynamic height
   const headerBlockH = (logoImg ? 56 : 0) + 28 + (shopAddress ? 18 : 0) + (shopPhone ? 18 : 0) + 24;
-  const customerBlockH = 54 + (customerPhone ? 16 : 0);
+  const customerBlockH = 54 + (customerAddress ? 16 : 0) + (customerPhone ? 16 : 0);
   const itemsBlockH = 36 + Math.max(1, lineItems.length) * 28 + 14;
   const summaryBlockH = summaryRows.length * 24 + 20;
   const footerBlockH = 24 + (bkashLine || nagadLine ? 18 : 0) + (footerText ? 18 : 0) + 24;
@@ -144,10 +145,19 @@ export async function downloadMemoAsPng({
   ctx.font = `700 13px ${fontFamily}`;
   ctx.fillText(String(customerName || ''), pad, y + 16);
 
+  let custOffset = 32;
+  if (customerAddress) {
+    ctx.fillStyle = '#475569';
+    ctx.font = `500 11px ${fontFamily}`;
+    ctx.fillText(String(customerAddress), pad, y + custOffset);
+    custOffset += 16;
+  }
+
   if (customerPhone) {
     ctx.fillStyle = '#475569';
     ctx.font = `500 11px ${fontFamily}`;
-    ctx.fillText(String(customerPhone), pad, y + 32);
+    ctx.fillText(String(customerPhone), pad, y + custOffset);
+    custOffset += 16;
   }
 
   // Stamp Pill
@@ -174,7 +184,7 @@ export async function downloadMemoAsPng({
   ctx.textAlign = 'center';
   ctx.fillText(String(stampText || ''), stampX + stampW / 2, stampY + 16);
 
-  y += customerPhone ? 46 : 34;
+  y += Math.max(34, custOffset + 2);
   drawDashedLine(ctx, pad, width - pad, y);
   y += 18;
 
@@ -274,4 +284,314 @@ export async function downloadMemoAsPng({
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Clean self-contained printable Cash Memo window with proper Bengali/English Unicode rendering.
+ * Never uses raw jsPDF.text() so Bengali conjuncts (যুক্তবর্ণ) render sharply.
+ */
+export function printCashMemo({
+  memoId,
+  shopName,
+  shopAddress,
+  shopPhone,
+  shopLogoUrl,
+  dateTime,
+  customerLabel = 'Customer',
+  customerName,
+  customerAddress,
+  customerPhone,
+  stampText,
+  stampType = 'paid', // 'paid' | 'partial' | 'due'
+  headers = { item: 'Item', qty: 'Qty', rate: 'Rate', total: 'Amount' },
+  lineItems = [],
+  summaryRows = [],
+  bkashLine = '',
+  nagadLine = '',
+  footerText = '',
+  poweredBy = '',
+}) {
+  if (typeof window === 'undefined') return false;
+  const printWin = window.open('', '_blank', 'width=460,height=720');
+  if (!printWin) {
+    // Fallback if browser blocked popups
+    window.print();
+    return false;
+  }
+
+  const stampBg = stampType === 'due' ? '#FFF1F2' : stampType === 'partial' ? '#FFFBEB' : '#ECFDF5';
+  const stampBorder = stampType === 'due' ? '#E11D48' : stampType === 'partial' ? '#D97706' : '#059669';
+  const stampColor = stampType === 'due' ? '#BE123C' : stampType === 'partial' ? '#B45309' : '#047857';
+
+  const rowsHtml = lineItems
+    .map(
+      (it) => `
+      <tr>
+        <td class="col-item">${escapeHtml(it.name)}</td>
+        <td class="col-qty">${escapeHtml(it.qty)}</td>
+        <td class="col-rate">${escapeHtml(it.rate)}</td>
+        <td class="col-total">${escapeHtml(it.totalStr)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const summaryHtml = summaryRows
+    .map(
+      (row) => `
+      <div class="sum-row ${row.bold ? 'sum-bold' : ''}">
+        <span>${escapeHtml(row.label)}</span>
+        <span style="color:${escapeHtml(row.color || (row.bold ? '#054437' : '#0F172A'))}">${escapeHtml(row.value)}</span>
+      </div>`
+    )
+    .join('');
+
+  const paymentsHtml = [bkashLine, nagadLine].filter(Boolean).map(escapeHtml).join(' &nbsp;•&nbsp; ');
+
+  const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(shopName)} — ${escapeHtml(memoId)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    @page {
+      margin: 12mm;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #FFFFFF;
+      color: #0F172A;
+      font-family: 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', system-ui, sans-serif;
+    }
+    .receipt {
+      width: 100%;
+      max-width: 380px;
+      margin: 0 auto;
+      border: 1px solid #CBD5E1;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #FFFFFF;
+    }
+    .top-bar {
+      height: 6px;
+      background: #054437;
+    }
+    .body {
+      padding: 20px;
+    }
+    .header {
+      text-align: center;
+      padding-bottom: 14px;
+      border-bottom: 1px dashed #CBD5E1;
+    }
+    .logo {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 1px solid #A7F3D0;
+      margin-bottom: 8px;
+    }
+    .shop-name {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      color: #054437;
+      line-height: 1.3;
+    }
+    .meta {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: #475569;
+    }
+    .memo-meta {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #64748B;
+      font-weight: 600;
+    }
+    .cust-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 0;
+      border-bottom: 1px dashed #CBD5E1;
+    }
+    .cust-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #64748B;
+      letter-spacing: 0.04em;
+    }
+    .cust-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0F172A;
+      margin-top: 2px;
+    }
+    .cust-sub {
+      font-size: 11.5px;
+      color: #475569;
+      margin-top: 1px;
+    }
+    .stamp {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1.5px solid ${stampBorder};
+      background: ${stampBg};
+      color: ${stampColor};
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 12px;
+    }
+    thead th {
+      padding: 6px 4px;
+      border-bottom: 1px solid #CBD5E1;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #475569;
+      text-transform: uppercase;
+    }
+    tbody td {
+      padding: 8px 4px;
+      border-bottom: 1px solid #F1F5F9;
+      vertical-align: top;
+      line-height: 1.35;
+    }
+    .col-item { text-align: left; font-weight: 600; color: #1E293B; }
+    .col-qty { text-align: center; white-space: nowrap; color: #475569; }
+    .col-rate { text-align: right; white-space: nowrap; color: #475569; }
+    .col-total { text-align: right; white-space: nowrap; font-weight: 700; color: #0F172A; }
+    .summary {
+      border-top: 1px dashed #CBD5E1;
+      padding-top: 12px;
+    }
+    .sum-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #334155;
+      padding: 3px 0;
+    }
+    .sum-bold {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #054437;
+      padding: 5px 0;
+    }
+    .footer {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px dashed #CBD5E1;
+      text-align: center;
+      font-size: 11px;
+      color: #64748B;
+      line-height: 1.5;
+    }
+    .footer strong {
+      color: #334155;
+    }
+    @media print {
+      .receipt {
+        border: none;
+        border-radius: 0;
+        max-width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="receipt">
+    <div class="top-bar"></div>
+    <div class="body">
+      <div class="header">
+        ${shopLogoUrl ? `<img class="logo" src="${escapeHtml(shopLogoUrl)}" alt="" />` : ''}
+        <h1 class="shop-name">${escapeHtml(shopName)}</h1>
+        ${shopAddress ? `<p class="meta">${escapeHtml(shopAddress)}</p>` : ''}
+        ${shopPhone ? `<p class="meta">${escapeHtml(shopPhone)}</p>` : ''}
+        <div class="memo-meta">${escapeHtml(memoId)} &nbsp;•&nbsp; ${escapeHtml(dateTime)}</div>
+      </div>
+
+      <div class="cust-row">
+        <div>
+          <div class="cust-label">${escapeHtml(customerLabel)}</div>
+          <div class="cust-name">${escapeHtml(customerName)}</div>
+          ${customerAddress ? `<div class="cust-sub">${escapeHtml(customerAddress)}</div>` : ''}
+          ${customerPhone ? `<div class="cust-sub">${escapeHtml(customerPhone)}</div>` : ''}
+        </div>
+        <span class="stamp">${escapeHtml(stampText)}</span>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th class="col-item">${escapeHtml(headers.item)}</th>
+            <th class="col-qty">${escapeHtml(headers.qty)}</th>
+            <th class="col-rate">${escapeHtml(headers.rate)}</th>
+            <th class="col-total">${escapeHtml(headers.total)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
+
+      <div class="summary">
+        ${summaryHtml}
+      </div>
+
+      <div class="footer">
+        ${paymentsHtml ? `<div><strong>${paymentsHtml}</strong></div>` : ''}
+        ${footerText ? `<div><strong>${escapeHtml(footerText)}</strong></div>` : ''}
+        ${poweredBy ? `<div style="margin-top:4px;font-size:10px;color:#94A3B8;">${escapeHtml(poweredBy)}</div>` : ''}
+      </div>
+    </div>
+  </div>
+  <script>
+    (async function () {
+      try {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+      } catch (e) {}
+      setTimeout(function () {
+        window.focus();
+        window.print();
+      }, 250);
+    })();
+  </script>
+</body>
+</html>`;
+
+  printWin.document.open();
+  printWin.document.write(html);
+  printWin.document.close();
+  return true;
 }

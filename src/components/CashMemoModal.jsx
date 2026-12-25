@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, Printer, MessageCircle, Copy, Download, Loader2 } from 'lucide-react';
 import { buildWhatsAppUrl, normalizeBDPhone } from '../utils/whatsapp';
 import { hydrateTransactionForDisplay, round2 } from '../utils/calculations';
-import { downloadMemoAsPng } from '../utils/memoExport';
+import { downloadMemoAsPng, printCashMemo } from '../utils/memoExport';
 import { useLanguage } from '../i18n/LanguageContext';
 import { useLocalize } from '../context/DynamicTranslationContext';
 import { useShopProfile } from '../context/ShopProfileContext';
@@ -50,6 +50,8 @@ export default function CashMemoModal({
         c.customerName &&
         c.customerName.toLowerCase() === customerName.toLowerCase())
   );
+
+  const customerAddress = td(transaction.address || matchedCustomer?.address || '');
 
   const hydrated = hydrateTransactionForDisplay(transaction, inventory);
   const lineItems =
@@ -99,34 +101,130 @@ export default function CashMemoModal({
     stampClasses = 'border-rose-600 text-rose-700 bg-rose-50';
   }
 
-  const buildPlainTextMemo = () => {
-    const itemLines = lineItems
-      .map((it, idx) => `${fn(idx + 1)}. ${it.name} (${it.qty}) — ${fc(it.total)}`)
-      .join('\n');
-    return [
-      `🧾 *${shopName}* — ${t('memo.title')}`,
-      shopAddress ? shopAddress : null,
-      shopPhone ? `${lang === 'bn' ? 'মোবাইল' : 'Tel'}: ${shopPhone}` : null,
-      `${t('memo.memoNo', { id: memoId })} | ${dateTime}`,
-      `${t('memo.customer')}: ${customerName}`,
-      `----------------------------`,
-      itemLines,
-      `----------------------------`,
-      `${t('memo.totalBill')}: ${fc(totalBill)}`,
-      `${t('memo.paid', { method: lpm(transaction.paymentMethod || 'Cash') })}: ${fc(paidAmt)}`,
-      `${t('memo.remainingDue')}: ${fc(dueAmt)}`,
-      `${lang === 'bn' ? 'অবস্থা' : 'Status'}: ${stampText}`,
-      bkashNumber ? `${lang === 'bn' ? 'বিকাশ' : 'bKash'}: ${bkashNumber}` : null,
-      nagadNumber ? `${lang === 'bn' ? 'নগদ' : 'Nagad'}: ${nagadNumber}` : null,
+  const toBnDigits = (v) =>
+    String(v ?? '').replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] || d);
+
+  const formatBnDate = () => {
+    try {
+      const dt = transaction.createdAt ? new Date(transaction.createdAt) : new Date();
+      if (Number.isNaN(dt.getTime())) return toBnDigits(transaction.timestamp || '');
+      return toBnDigits(
+        new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Dhaka',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        }).format(dt)
+      );
+    } catch {
+      return toBnDigits(transaction.timestamp || '');
+    }
+  };
+
+  // ALWAYS generate WhatsApp Cash Memo strictly in Bangla (even when UI is in English)
+  const buildBanglaWhatsAppMemo = () => {
+    const waShopName = profile?.shop_name || shopInfo?.name || 'দোকান হেল্পার';
+    const waCustomerName =
+      transaction.customer &&
+      String(transaction.customer).trim().toLowerCase() !== 'walk-in customer'
+        ? transaction.customer
+        : 'নগদ ক্রেতা';
+    const waAddress = transaction.address || matchedCustomer?.address || '';
+    const waDate = formatBnDate();
+    const waItems =
+      hydrated.items.length > 0
+        ? hydrated.items.map((it) => {
+            const qtyNum = Number(it.quantity ?? 1) || 1;
+            const totalNum = Math.round(Number(it.line_total ?? 0) || 0);
+            const itemName = it.name_bn || it.item_name || it.name || 'পণ্য';
+            return `• ${itemName} × ${toBnDigits(qtyNum)} = ৳${toBnDigits(totalNum.toLocaleString('en-IN'))}`;
+          })
+        : [
+            `• ${transaction.itemName || transaction.description || 'পণ্য'} × ${toBnDigits(
+              transaction.quantity || 1
+            )} = ৳${toBnDigits(Math.round(totalBill).toLocaleString('en-IN'))}`,
+          ];
+
+    const lines = [
+      `🧾 *ক্যাশ মেমো — ${waShopName}*`,
+      `📅 তারিখ: ${waDate}`,
+      `👤 ক্রেতা: ${waCustomerName}`,
+      waAddress ? `📍 ${waAddress}` : null,
+      `────────────────`,
+      ...waItems,
+      `────────────────`,
+      `💰 মোট বিল: ৳${toBnDigits(Math.round(totalBill).toLocaleString('en-IN'))}`,
+      `✅ জমা: ৳${toBnDigits(Math.round(paidAmt).toLocaleString('en-IN'))}`,
+      dueAmt > 0
+        ? `📌 বাকি: ৳${toBnDigits(Math.round(dueAmt).toLocaleString('en-IN'))}`
+        : null,
+      profile?.bkash_number ? `বিকাশ: ${toBnDigits(profile.bkash_number)}` : null,
+      profile?.nagad_number ? `নগদ: ${toBnDigits(profile.nagad_number)}` : null,
       ``,
-      memoFooter || t('memo.poweredBy'),
-    ]
-      .filter((line) => line !== null)
-      .join('\n');
+      `ধন্যবাদ, আবার আসবেন!`,
+    ];
+
+    return lines.filter((line) => line !== null).join('\n');
+  };
+
+  const buildPlainTextMemo = () => buildBanglaWhatsAppMemo();
+
+  const buildExportPayload = () => {
+    const summaryRows = [];
+    if (discountAmt > 0) {
+      summaryRows.push({ label: t('memo.subtotal'), value: fc(subtotalAmt) });
+      summaryRows.push({ label: t('memo.discount'), value: `-${fc(discountAmt)}`, color: '#E11D48' });
+    }
+    summaryRows.push({ label: t('memo.totalBill'), value: fc(totalBill), bold: true });
+    summaryRows.push({
+      label: t('memo.paid', { method: lpm(transaction.paymentMethod || 'Cash') }),
+      value: fc(paidAmt),
+      color: '#047857',
+    });
+    summaryRows.push({
+      label: t('memo.remainingDue'),
+      value: fc(dueAmt),
+      color: dueAmt > 0 ? '#E11D48' : '#475569',
+    });
+
+    return {
+      memoId: t('memo.memoNo', { id: memoId }),
+      shopName,
+      shopAddress,
+      shopPhone,
+      shopLogoUrl,
+      dateTime,
+      customerLabel: t('memo.customer'),
+      customerName,
+      customerAddress,
+      customerPhone,
+      stampText,
+      stampType: dueAmt > 0 && paidAmt > 0 ? 'partial' : dueAmt > 0 ? 'due' : 'paid',
+      headers: {
+        item: t('memo.colItem'),
+        qty: t('memo.colQty'),
+        rate: t('memo.colRate'),
+        total: t('memo.colTotal'),
+      },
+      lineItems: lineItems.map((it) => ({
+        name: it.name,
+        qty: it.qty,
+        rate: it.rate,
+        totalStr: fc(it.total),
+      })),
+      summaryRows,
+      bkashLine: bkashNumber ? `${lang === 'bn' ? 'বিকাশ' : 'bKash'}: ${bkashNumber}` : '',
+      nagadLine: nagadNumber ? `${lang === 'bn' ? 'নগদ' : 'Nagad'}: ${nagadNumber}` : '',
+      footerText: memoFooter,
+      poweredBy: t('memo.poweredBy'),
+    };
   };
 
   const handlePrint = () => {
-    window.print();
+    printCashMemo(buildExportPayload());
   };
 
   const openWhatsAppWithPhone = (rawPhone) => {
@@ -158,53 +256,7 @@ export default function CashMemoModal({
     if (isDownloading) return;
     setIsDownloading(true);
     try {
-      const summaryRows = [];
-      if (discountAmt > 0) {
-        summaryRows.push({ label: t('memo.subtotal'), value: fc(subtotalAmt) });
-        summaryRows.push({ label: t('memo.discount'), value: `-${fc(discountAmt)}`, color: '#E11D48' });
-      }
-      summaryRows.push({ label: t('memo.totalBill'), value: fc(totalBill), bold: true });
-      summaryRows.push({
-        label: t('memo.paid', { method: lpm(transaction.paymentMethod || 'Cash') }),
-        value: fc(paidAmt),
-        color: '#047857',
-      });
-      summaryRows.push({
-        label: t('memo.remainingDue'),
-        value: fc(dueAmt),
-        color: dueAmt > 0 ? '#E11D48' : '#475569',
-      });
-
-      await downloadMemoAsPng({
-        memoId: t('memo.memoNo', { id: memoId }),
-        shopName,
-        shopAddress,
-        shopPhone,
-        shopLogoUrl,
-        dateTime,
-        customerLabel: t('memo.customer'),
-        customerName,
-        customerPhone,
-        stampText,
-        stampType: dueAmt > 0 && paidAmt > 0 ? 'partial' : dueAmt > 0 ? 'due' : 'paid',
-        headers: {
-          item: t('memo.colItem'),
-          qty: t('memo.colQty'),
-          rate: t('memo.colRate'),
-          total: t('memo.colTotal'),
-        },
-        lineItems: lineItems.map((it) => ({
-          name: it.name,
-          qty: it.qty,
-          rate: it.rate,
-          totalStr: fc(it.total),
-        })),
-        summaryRows,
-        bkashLine: bkashNumber ? `${lang === 'bn' ? 'বিকাশ' : 'bKash'}: ${bkashNumber}` : '',
-        nagadLine: nagadNumber ? `${lang === 'bn' ? 'নগদ' : 'Nagad'}: ${nagadNumber}` : '',
-        footerText: memoFooter,
-        poweredBy: t('memo.poweredBy'),
-      });
+      await downloadMemoAsPng(buildExportPayload());
       onCopied?.(t('memo.downloadedToast'));
     } catch {
       onCopied?.('Could not download memo image.');
@@ -268,6 +320,9 @@ export default function CashMemoModal({
                 {t('memo.customer')}
               </div>
               <div className="font-bold text-slate-800">{customerName}</div>
+              {customerAddress && (
+                <div className="text-[11px] text-slate-500">{customerAddress}</div>
+              )}
               {customerPhone && (
                 <div className="text-[11px] text-slate-500">{customerPhone}</div>
               )}

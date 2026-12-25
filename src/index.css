@@ -147,7 +147,18 @@ body {
 }
 
 /* Clean Thermal Cash Memo Print Styles */
+@page {
+  margin: 12mm;
+}
+
 @media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    font-family: 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', system-ui, sans-serif !important;
+  }
   body * {
     visibility: hidden;
   }
@@ -156,13 +167,15 @@ body {
     visibility: visible;
   }
   #cash-memo-print-area {
-    position: fixed;
-    left: 50%;
+    position: absolute;
+    left: 0;
+    right: 0;
     top: 0;
-    transform: translateX(-50%);
-    width: 340px;
-    max-width: 100%;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 380px;
     background: #ffffff;
     padding: 16px;
+    font-family: 'Hind Siliguri', 'Noto Sans Bengali', 'Inter', system-ui, sans-serif !important;
   }
 }

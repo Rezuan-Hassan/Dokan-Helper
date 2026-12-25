@@ -31,7 +31,7 @@ import CartItemsEditor from './CartItemsEditor';
 import ShopHelperLogo from './ShopHelperLogo';
 
 // Lightweight safe Markdown renderer for assistant replies (bold, lists, tables, line breaks)
-function MarkdownMessage({ content = '' }) {
+export function MarkdownMessage({ content = '' }) {
   const lines = String(content).split('\n');
   const elements = [];
   let i = 0;
@@ -142,7 +142,7 @@ function MarkdownMessage({ content = '' }) {
 }
 
 // Inline HITL Action Confirmation Card inside Assistant Message
-function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving, inventoryList = [], bakiList = [], transactions = [] }) {
+export function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving, inventoryList = [], bakiList = [], transactions = [] }) {
   const { t } = useLanguage();
   const [draft, setDraft] = useState(() => {
     const initialType = action?.type || 'sale';
@@ -286,7 +286,7 @@ function ActionConfirmationCard({ action, status, onConfirm, onCancel, isSaving,
         {status === 'saved' && (
           <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            Saved to Database ✓
+            {lang === 'bn' ? 'মেমোরিতে সেভ হয়েছে ✓' : 'Saved to memory ✓'}
           </span>
         )}
         {status === 'cancelled' && (
@@ -494,16 +494,31 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
     }
   }, [activeOwnerId, storageKey, draftKey, isAuthedUser]);
 
-  // Persist sessions strictly to the active account's store
+  // Persist sessions strictly to the active account's store & notify Mini Chat
   const persistSessions = (nextSessions) => {
     setSessions(nextSessions);
     try {
       const store = isAuthedUser ? localStorage : sessionStorage;
       store.setItem(storageKey, JSON.stringify(nextSessions));
+      window.dispatchEvent(new CustomEvent('dokan-chats-updated', { detail: { storageKey } }));
     } catch (e) {
       console.warn('Failed to persist chat sessions:', e);
     }
   };
+
+  // Real-time sync when Mini Chat (FloatingAiHelper) writes a new message or thread
+  useEffect(() => {
+    const onChatsUpdated = (ev) => {
+      if (ev?.detail?.storageKey && ev.detail.storageKey !== storageKey) return;
+      const latest = readStoredSessions(storageKey, !isAuthedUser);
+      setSessions(latest);
+      setActiveSessionId((prev) =>
+        prev && latest.some((s) => s.id === prev) ? prev : latest[0]?.id || null
+      );
+    };
+    window.addEventListener('dokan-chats-updated', onChatsUpdated);
+    return () => window.removeEventListener('dokan-chats-updated', onChatsUpdated);
+  }, [storageKey, isAuthedUser]);
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
@@ -921,7 +936,9 @@ export default function SmartAssistantChat({ user, state, onExecuteAction }) {
               </div>
               <div className="space-y-1">
                 <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                  {t('assistant.greetingTitle')}
+                  {lang === 'bn'
+                    ? `হ্যালো ${profile?.owner_name || profile?.shop_name || greetingName}! আমি আপনার দোকান হেল্পার।`
+                    : t('assistant.greetingTitle')}
                 </h2>
                 <p className="text-sm text-slate-500">
                   {t('assistant.greetingSub')}
